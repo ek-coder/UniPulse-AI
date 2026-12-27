@@ -1,0 +1,26 @@
+question_id,category,question,expected_doc,expected_page,expected_keywords,answerable
+Q01,attendance,What is the minimum attendance required for End-Semester Examination eligibility?,Academic Regulations.pdf,24,75%|theory|laboratory|End-Semester Examination,true
+Q02,attendance,How much attendance condonation can the Dean of Academic Affairs grant on medical grounds?,Academic Regulations.pdf,24,10%|65%|medical|7 working days,true
+Q03,attendance,How many On-Duty leave days per semester are allowed for hackathons or NCC/NSS camps?,Academic Regulations.pdf,24,8 instructional days|On-Duty|Head of Department,true
+Q04,attendance,What grade is awarded if a student fails due to attendance shortage below 65%?,Academic Regulations.pdf,24,FA|Failure due to Attendance Shortage|re-register,true
+Q05,credits,How many academic credits are required for a four-year B.Tech degree?,Academic Regulations.pdf,4,160|12 credits|internship|capstone,true
+Q06,credits,What CGPA is required to register for up to 28 credits for an Honours or Minor?,Academic Regulations.pdf,4,8.50|28 credits|Faculty Advisor,true
+Q07,credits,What is the maximum credit load for a student on Academic Probation?,Academic Regulations.pdf,4,16 credits|6.00|Academic Probation,true
+Q08,registration,Within how many instructional days must course registration be completed on the ERP portal?,Academic Regulations.pdf,8,5 instructional days|ERP,true
+Q09,registration,Until which week is course withdrawal with a W grade permitted?,Academic Regulations.pdf,8,Week 8|14|Dean,true
+Q10,grading,What are the minimum passing marks required in a course overall and in the SEE?,Academic Regulations.pdf,12,40%|35%|End-Semester Examination,true
+Q11,grading,What is the minimum CGPA required for graduation?,Academic Regulations.pdf,12,5.00|CGPA|graduation,true
+Q12,probation,What is the maximum permissible duration to complete a four-year B.Tech degree?,Academic Regulations.pdf,16,6 academic years|12 regular semesters,true
+Q13,honours,How many credits can be transferred from approved SWAYAM or NPTEL MOOCs?,Academic Regulations.pdf,34,20%|12 credits|SWAYAM|NPTEL,true
+Q14,thesis,What is the maximum permissible text similarity index for final-year thesis reports?,Academic Regulations.pdf,40,15%|similarity|bibliography,true
+Q15,library,How many physical books can an undergraduate student borrow from the Central Library and for how long?,Student Handbook.pdf,5,5 physical books|14 days|INR 5,true
+Q16,hostel,What is the weekday and weekend hostel curfew timing for residential students?,Student Handbook.pdf,9,10:30 PM|11:30 PM|Chief Warden,true
+Q17,scholarship,What minimum CGPA is required to renew the Chancellor's Merit Scholarship?,Student Handbook.pdf,13,8.00|zero backlogs|Merit Scholarship,true
+Q18,grievance,How quickly are student grievances acknowledged and resolved by the Grievance Redressal Committee?,Student Handbook.pdf,17,48 hours|15 working days|Grievance,true
+Q19,examination,What is the CIE and SEE evaluation weightage split for theory courses?,Examination Policy.pdf,4,40%|60%|Continuous Internal Evaluation|End-Semester,true
+Q20,examination,What is the fee for answer script re-evaluation and when is it refunded?,Examination Policy.pdf,8,INR 500|7 calendar days|5 or more|refunded,true
+Q21,unanswerable,What is the tuition fee refund schedule for international PhD exchange scholars in Germany?,NONE,0,,false
+Q22,unanswerable,Who won the inter-university cricket championship trophy in March 2024?,NONE,0,,false
+Q23,unanswerable,What is the Wi-Fi password for the faculty guest house in Block C?,NONE,0,,false
+Q24,unanswerable,What salary package does the placement cell guarantee for robotics graduates?,NONE,0,,false
+Q25,unanswerable,Which external vendor supplies solar panels for the campus rooftop microgrid?,NONE,0,,false
