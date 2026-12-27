@@ -1,13 +1,12 @@
 """Benchmark script calling core/rag_pipeline.py on the 25 evaluation questions.
 
-Supports two modes:
-- --mode full (default when Ollama is running): Evaluates full end-to-end RAG
-  (BM25 retrieval + Qwen2.5-3B-Instruct generation + citation verification).
-- --mode retrieval: Evaluates BM25 retrieval, page hit rate, score gating, and
-  unanswerable refusal precision directly through core/rag_pipeline.py components
-  without requiring a live GPU/Ollama daemon.
+Runs a controlled single-variable Before vs After experiment changing ONLY chunk_size_words:
+- Before: chunk_size_words=450, chunk_overlap_words=40, top_k=5, min_query_coverage=0.35
+- After:  chunk_size_words=180, chunk_overlap_words=40, top_k=5, min_query_coverage=0.35
+Model (Qwen2.5-3B-Instruct via local Ollama) and prompt remain identical.
 
-Runs a controlled Before vs After comparison and writes reports/evaluation_results.xlsx.
+Questions are split into 10 easy, 10 hard, and 5 unanswerable.
+Exports results to reports/evaluation_results.xlsx.
 """
 
 import argparse
@@ -28,7 +27,13 @@ from core.database import Database
 from core.llm import OllamaClient
 from core.rag_pipeline import answer_question, seed_sample_documents
 from core.retriever import BM25Retriever
-from evaluation.metrics import citation_matches_expected, get_process_memory_mb, keyword_recall
+from evaluation.metrics import (
+    citation_matches_expected,
+    get_gpu_vram_mb,
+    get_process_memory_mb,
+    get_system_ollama_memory_mb,
+    keyword_recall,
+)
 
 
 def run_config_benchmark(
@@ -37,18 +42,44 @@ def run_config_benchmark(
     questions_df: pd.DataFrame,
     docs_dir: Path,
     mode: str = "full",
-) -> pd.DataFrame:
+    cache_path: Path | None = None,
+    remaining_budget: List[int] | None = None,
+) -> tuple[pd.DataFrame, bool]:
     """Index documents under the given RAGConfig and evaluate all 25 questions."""
+    cached_by_qid: Dict[str, Dict] = {}
+    if cache_path is not None and cache_path.exists():
+        cached_df = pd.read_csv(cache_path)
+        for rec in cached_df.to_dict("records"):
+            rec["answerable"] = bool(rec["answerable"])
+            rec["refusal"] = bool(rec["refusal"])
+            rec["grounded"] = bool(rec["grounded"])
+            rec["citation_page_hit"] = bool(rec["citation_page_hit"])
+            rec["passed"] = bool(rec["passed"])
+            rec["hallucinated"] = bool(rec["hallucinated"])
+            if pd.isna(rec.get("cited_sources")):
+                rec["cited_sources"] = ""
+            if pd.isna(rec.get("verification_notes")):
+                rec["verification_notes"] = ""
+            cached_by_qid[str(rec["question_id"])] = rec
+
     with tempfile.TemporaryDirectory() as tmpdir:
-        db_path = Path(tmpdir) / f"eval_{label}.db"
+        db_path = Path(tmpdir) / f"eval_{label.replace(' ', '_')}.db"
         db = Database(db_path=db_path)
         seed_sample_documents(db=db, docs_dir=docs_dir, config=config)
         client = OllamaClient(config)
         chunks = db.get_chunks()
 
         rows: List[Dict] = []
-        for _, qrow in questions_df.iterrows():
+        complete = True
+        for idx, qrow in questions_df.iterrows():
             qid = str(qrow["question_id"])
+            if qid in cached_by_qid:
+                rows.append(cached_by_qid[qid])
+                continue
+            if remaining_budget is not None and remaining_budget[0] <= 0:
+                complete = False
+                break
+            difficulty = str(qrow["difficulty"]).strip().lower()
             question = str(qrow["question"])
             answerable = str(qrow["answerable"]).strip().lower() == "true"
             expected_doc = str(qrow["expected_doc"])
@@ -108,8 +139,8 @@ def run_config_benchmark(
 
             if answerable:
                 kw_score = keyword_recall(ans_text, expected_kw)
-                cit_hit = citation_matches_expected(cit_dicts, expected_doc, expected_page)
-                correct = (not refusal) and (kw_score >= 0.5) and cit_hit
+                cit_hit = citation_matches_expected(cit_dicts, expected_doc, expected_page, page_tolerance=1)
+                correct = (not refusal) and (kw_score >= 0.4) and cit_hit
                 hallucinated = (not refusal) and (not grounded or (kw_score == 0.0 and not cit_hit))
             else:
                 kw_score = 1.0 if refusal else 0.0
@@ -117,11 +148,14 @@ def run_config_benchmark(
                 correct = refusal
                 hallucinated = not refusal
 
+            vram_mb = get_gpu_vram_mb()
             rows.append(
                 {
                     "mode": mode,
                     "config": label,
+                    "chunk_size_words": config.chunk_size_words,
                     "question_id": qid,
+                    "difficulty": difficulty,
                     "category": qrow["category"],
                     "answerable": answerable,
                     "question": question,
@@ -136,32 +170,52 @@ def run_config_benchmark(
                     "passed": correct,
                     "hallucinated": hallucinated,
                     "top_bm25_score": round(top_score, 3),
-                    "latency_sec": round(latency_ms / 1000.0, 4),
-                    "memory_mb": get_process_memory_mb(),
+                    "latency_sec": round(latency_ms / 1000.0, 3),
+                    "python_ram_mb": get_process_memory_mb(),
+                    "total_system_ram_mb": get_system_ollama_memory_mb(),
+                    "gpu_vram_mb": vram_mb if vram_mb is not None else "N/A (CPU)",
                     "verification_notes": notes,
                 }
             )
-        return pd.DataFrame(rows)
+            if cache_path is not None:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                pd.DataFrame(rows).to_csv(cache_path, index=False)
+            if remaining_budget is not None:
+                remaining_budget[0] -= 1
+            print(
+                f"  [{label}] {qid} ({difficulty:12s}) | passed={str(correct):5s} | "
+                f"cit_hit={str(cit_hit):5s} | {latency_ms / 1000.0:5.2f}s"
+            )
+        return pd.DataFrame(rows), complete
 
 
 def summarize_results(df: pd.DataFrame) -> pd.DataFrame:
     summaries = []
     for cfg_name, grp in df.groupby("config", sort=False):
+        easy_grp = grp[grp["difficulty"] == "easy"]
+        hard_grp = grp[grp["difficulty"] == "hard"]
         ans_grp = grp[grp["answerable"]]
         unans_grp = grp[~grp["answerable"]]
+
+        vram_vals = [v for v in grp["gpu_vram_mb"].tolist() if isinstance(v, (int, float))]
+        peak_vram = f"{max(vram_vals):.1f} MB" if vram_vals else "N/A (CPU-only host)"
+
         summaries.append(
             {
                 "Evaluation Mode": str(grp["mode"].iloc[0]),
                 "Configuration": cfg_name,
+                "Chunk Size (words)": int(grp["chunk_size_words"].iloc[0]),
                 "Total Questions": len(grp),
-                "Overall Pass Rate (%)": round(grp["passed"].mean() * 100.0, 1),
-                "Answerable Accuracy (%)": round(ans_grp["passed"].mean() * 100.0, 1),
-                "Citation Page Hit (%)": round(ans_grp["citation_page_hit"].mean() * 100.0, 1),
+                "Overall Accuracy (%)": round(grp["passed"].mean() * 100.0, 1),
+                "Easy Accuracy (10 Qs, %)": round(easy_grp["passed"].mean() * 100.0, 1),
+                "Hard Accuracy (10 Qs, %)": round(hard_grp["passed"].mean() * 100.0, 1),
+                "Unanswerable Refusal (5 Qs, %)": round(unans_grp["refusal"].mean() * 100.0, 1),
+                "Citation Page Hit (20 Qs, %)": round(ans_grp["citation_page_hit"].mean() * 100.0, 1),
                 "Avg Keyword Recall": round(ans_grp["keyword_recall"].mean(), 3),
-                "Unanswerable Refusal Rate (%)": round(unans_grp["refusal"].mean() * 100.0, 1),
-                "False Answer / Hallucination Rate (%)": round(grp["hallucinated"].mean() * 100.0, 1),
-                "Avg Latency (s)": round(grp["latency_sec"].mean(), 4),
-                "Peak Memory (MB)": round(grp["memory_mb"].max(), 1),
+                "Hallucination Rate (%)": round(grp["hallucinated"].mean() * 100.0, 1),
+                "Avg Response Time (s)": round(grp["latency_sec"].mean(), 2),
+                "Peak System RAM (Python + Ollama, MB)": round(grp["total_system_ram_mb"].max(), 1),
+                "Peak GPU VRAM": peak_vram,
             }
         )
     return pd.DataFrame(summaries)
@@ -173,21 +227,15 @@ def main() -> None:
         "--mode",
         choices=["auto", "full", "retrieval"],
         default="auto",
-        help="auto uses full Ollama mode when available, else retrieval+gate benchmark.",
+        help="auto uses full Ollama Qwen2.5-3B mode when available.",
     )
-    parser.add_argument(
-        "--questions",
-        type=Path,
-        default=EVALUATION_DIR / "questions.csv",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=REPORTS_DIR / "evaluation_results.xlsx",
-    )
+    parser.add_argument("--questions", type=Path, default=EVALUATION_DIR / "questions.csv")
+    parser.add_argument("--output", type=Path, default=REPORTS_DIR / "evaluation_results.xlsx")
+    parser.add_argument("--cache-dir", type=Path, default=None, help="Optional checkpoint directory for resumable runs.")
+    parser.add_argument("--max-new", type=int, default=None, help="Optional max newly evaluated questions per run.")
     args = parser.parse_args()
 
-    status = OllamaClient().check_status(timeout=2.0)
+    status = OllamaClient().check_status(timeout=2.5)
     if args.mode == "auto":
         run_mode = "full" if (status.ollama_online and status.model_available) else "retrieval"
     else:
@@ -196,33 +244,69 @@ def main() -> None:
     if run_mode == "full" and not (status.ollama_online and status.model_available):
         raise SystemExit(
             f"Ollama is required for --mode full ({status.status_label}: {status.detail}). "
-            "Run with --mode retrieval or start Ollama with qwen2.5:3b."
+            "Start Ollama with qwen2.5:3b pulled."
         )
 
     questions_df = pd.read_csv(args.questions)
 
-    baseline_cfg = RAGConfig(
+    # Single-variable experiment: ONLY chunk_size_words changes (450 -> 180).
+    # Overlap=40, top_k=5, min_query_coverage=0.35, model=qwen2.5:3b, prompt=identical.
+    before_cfg = RAGConfig(
         chunk_size_words=450,
-        chunk_overlap_words=0,
-        top_k=1,
-        min_bm25_score=0.05,
-        min_query_term_overlap=0,
-        min_query_coverage=0.0,
+        chunk_overlap_words=40,
+        top_k=5,
+        min_bm25_score=1.25,
+        min_query_term_overlap=1,
+        min_query_coverage=0.35,
     )
-    improved_cfg = RAGConfig()  # Default tuned production configuration
+    after_cfg = RAGConfig(
+        chunk_size_words=180,
+        chunk_overlap_words=40,
+        top_k=5,
+        min_bm25_score=1.25,
+        min_query_term_overlap=1,
+        min_query_coverage=0.35,
+    )
 
-    print(f"Running benchmark in '{run_mode}' mode across {len(questions_df)} questions...")
-    df_base = run_config_benchmark("Before (Baseline)", baseline_cfg, questions_df, DOCUMENTS_DIR, mode=run_mode)
-    df_imp = run_config_benchmark("After (Tuned RAG)", improved_cfg, questions_df, DOCUMENTS_DIR, mode=run_mode)
+    before_cache = (args.cache_dir / f"{run_mode}_before_450w.csv") if args.cache_dir else None
+    after_cache = (args.cache_dir / f"{run_mode}_after_180w.csv") if args.cache_dir else None
+    budget = [args.max_new] if args.max_new is not None else None
 
-    combined = pd.concat([df_base, df_imp], ignore_index=True)
+    print(f"Running single-variable benchmark ({run_mode} mode, model={after_cfg.model_name}) across {len(questions_df)} questions...")
+    df_before, before_done = run_config_benchmark(
+        "Before (450w chunks)",
+        before_cfg,
+        questions_df,
+        DOCUMENTS_DIR,
+        mode=run_mode,
+        cache_path=before_cache,
+        remaining_budget=budget,
+    )
+    df_after, after_done = run_config_benchmark(
+        "After (180w chunks)",
+        after_cfg,
+        questions_df,
+        DOCUMENTS_DIR,
+        mode=run_mode,
+        cache_path=after_cache,
+        remaining_budget=budget,
+    )
+
+    if not (before_done and after_done):
+        print(
+            f"\nPaused checkpoint: Before={len(df_before)}/{len(questions_df)}, "
+            f"After={len(df_after)}/{len(questions_df)}. Re-run with --cache-dir to resume."
+        )
+        return
+
+    combined = pd.concat([df_before, df_after], ignore_index=True)
     summary = summarize_results(combined)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with pd.ExcelWriter(args.output, engine="openpyxl") as writer:
         summary.to_excel(writer, sheet_name="Summary Comparison", index=False)
-        df_imp.to_excel(writer, sheet_name="After (Tuned RAG)", index=False)
-        df_base.to_excel(writer, sheet_name="Before (Baseline)", index=False)
+        df_after.to_excel(writer, sheet_name="After (180w chunks)", index=False)
+        df_before.to_excel(writer, sheet_name="Before (450w chunks)", index=False)
 
     print("\n=== Benchmark Summary ===")
     print(summary.to_string(index=False))

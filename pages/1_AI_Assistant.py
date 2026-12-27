@@ -82,12 +82,12 @@ def main() -> None:
     elif model_status.provider == "cloud" and model_status.cloud_ready:
         badge = (
             '<span class="up-pill up-pill-success"><span class="up-dot up-dot-success"></span>'
-            f'Cloud AI · {model_status.model_name}</span>'
+            f'Cloud fallback · {model_status.model_name}</span>'
         )
     else:
         badge = (
-            '<span class="up-pill up-pill-indigo"><span class="up-dot up-dot-indigo"></span>'
-            'Verified passage mode</span>'
+            '<span class="up-pill up-pill-warning"><span class="up-dot up-dot-warning"></span>'
+            'Fallback mode (Ollama offline · non-LLM)</span>'
         )
 
     st.markdown(
@@ -95,7 +95,7 @@ def main() -> None:
         <div class="up-page-header">
             <div>
                 <h1 class="up-page-title">AI Assistant</h1>
-                <div class="up-page-subtitle">Ask policy questions backed by exact page citations and honest refusals</div>
+                <div class="up-page-subtitle">Ask policy questions backed by local Qwen2.5-3B and exact page citations</div>
             </div>
             <div>{badge}</div>
         </div>
@@ -116,6 +116,13 @@ def main() -> None:
         if st.button("Go to Knowledge Base →", type="primary"):
             st.switch_page("pages/2_Knowledge_Base.py")
         return
+
+    if not (model_status.ollama_online and model_status.model_available) and not model_status.cloud_ready:
+        st.warning(
+            "**Local Ollama (`qwen2.5:3b`) is offline — running in non-LLM Verified Passage Fallback mode.** "
+            "Answers below extract verified passages directly without generative synthesis. "
+            "Start Ollama locally (`ollama serve`) for full Qwen2.5-3B generation."
+        )
 
     # Compact single-row toolbar instead of multi-layer forms
     active_conv_id = _ensure_active_conversation(db)
@@ -164,11 +171,11 @@ def main() -> None:
 
     with bar4:
         with st.popover("⚙", width="stretch"):
-            st.caption("Optional Ollama runtime override")
+            st.caption("Local Ollama endpoint")
             url_val = st.text_input(
                 "Ollama URL",
                 value=custom_ollama_url or rag_cfg.ollama_base_url,
-                help="Connect a deployed site to local Ollama via tunnel.",
+                help="Default: http://localhost:11434",
             )
             if url_val.strip() != (custom_ollama_url or rag_cfg.ollama_base_url):
                 st.session_state["custom_ollama_url"] = url_val.strip()
@@ -186,10 +193,10 @@ def main() -> None:
             )
             s1, s2 = st.columns(2, gap="small")
             starters = [
-                "Minimum attendance for exam eligibility?",
-                "Medical attendance condonation rules?",
-                "Exam re-evaluation fee and deadline?",
-                "Undergraduate library borrowing limits?",
+                "Minimum attendance for End Semester Exams?",
+                "Medical certificate 5-day submission rule?",
+                "Maximum credit limit per semester?",
+                "Pass criteria for Theory and Project Work?",
             ]
             for idx, q_text in enumerate(starters):
                 col = s1 if idx % 2 == 0 else s2
@@ -251,11 +258,11 @@ def main() -> None:
                 st.caption("Honest refusal: supporting evidence was missing or insufficient.")
             else:
                 if rag_resp.mode == "ollama":
-                    mode_lbl = f"{rag_cfg.model_name} (Ollama)"
+                    mode_lbl = f"{rag_cfg.model_name} (Local Ollama)"
                 elif rag_resp.mode == "cloud":
-                    mode_lbl = f"{rag_cfg.cloud_model_name} (Cloud AI)"
+                    mode_lbl = f"{rag_cfg.cloud_model_name} (Cloud fallback)"
                 else:
-                    mode_lbl = "Verified passage extraction"
+                    mode_lbl = "Non-LLM passage fallback (Ollama offline)"
                 st.caption(
                     f"Answered in {rag_resp.latency_ms / 1000.0:.2f}s · "
                     f"{len(cit_dicts)} verified source passage(s) · {mode_lbl}"

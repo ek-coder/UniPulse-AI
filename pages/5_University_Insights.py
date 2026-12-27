@@ -102,22 +102,24 @@ def main() -> None:
                     "rank",
                     "university_name",
                     "state",
+                    "official_website",
                     "nirf_2025_band",
                     "readiness_score",
                     "evidence_completeness_pct",
                     "missing_dimensions",
-                    "source_date",
+                    "date_checked",
                 ]
             ].rename(
                 columns={
                     "rank": "#",
                     "university_name": "University",
                     "state": "State",
+                    "official_website": "Website",
                     "nirf_2025_band": "NIRF / Band",
                     "readiness_score": "Score",
                     "evidence_completeness_pct": "Evidence %",
                     "missing_dimensions": "Missing",
-                    "source_date": "Date",
+                    "date_checked": "Checked",
                 }
             )
             st.dataframe(display_df, width="stretch", hide_index=True)
@@ -173,9 +175,13 @@ def main() -> None:
                         expanded=(int(row["rank"]) == 1),
                     ):
                         st.write(row["scoring_rationale"])
-                        st.caption(f"**Evidence:** {row['evidence_summary']}")
+                        st.markdown(f"- **AI/ML & Research:** {row['ai_ml_programmes_research']}")
+                        st.markdown(f"- **Digital Infrastructure:** {row['digital_learning_infrastructure']}")
+                        st.markdown(f"- **Industry Partnerships:** {row['industry_partnerships']}")
+                        st.markdown(f"- **Innovation & Incubation:** {row['innovation_incubation_ecosystem']}")
                         st.caption(
-                            f"Source date: {row['source_date']} · Completeness: {row['evidence_completeness_pct']}%"
+                            f"Links: {row['public_evidence_links']} · Checked: {row['date_checked']} · "
+                            f"Completeness: {row['evidence_completeness_pct']}%"
                         )
         with right_e:
             with st.container(border=True):
@@ -189,9 +195,13 @@ def main() -> None:
                 i1.metric("Readiness Score", f"{rec['readiness_score']:.1f} / 100")
                 i2.metric("Evidence", f"{rec['evidence_completeness_pct']:.0f}%")
                 i3.metric("Missing", rec["missing_dimensions"])
+                st.write(f"**Official website:** {rec['official_website']}")
+                st.write(f"**AI/ML & Research:** {rec['ai_ml_programmes_research']}")
+                st.write(f"**Digital infrastructure:** {rec['digital_learning_infrastructure']}")
+                st.write(f"**Industry partnerships:** {rec['industry_partnerships']}")
+                st.write(f"**Innovation ecosystem:** {rec['innovation_incubation_ecosystem']}")
                 st.write(f"**Scoring rationale:** {rec['scoring_rationale']}")
-                st.write(f"**Public evidence:** {rec['evidence_summary']}")
-                st.write(f"**Source:** {rec['source_reference']} ({rec['source_date']})")
+                st.caption(f"Evidence links: {rec['public_evidence_links']} · Date checked: {rec['date_checked']}")
 
     with tab_weights:
         with st.container(border=True):

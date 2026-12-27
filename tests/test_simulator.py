@@ -45,6 +45,21 @@ def test_student_csv_validation_rejects_missing_columns():
 def test_university_scoring_marks_missing_without_zero_penalty():
     df = load_universities_df(DEFAULT_UNIVERSITIES_CSV)
     assert len(df) == 25
+    required_part_c = {
+        "university_name",
+        "state",
+        "official_website",
+        "ai_ml_programmes_research",
+        "digital_learning_infrastructure",
+        "industry_partnerships",
+        "innovation_incubation_ecosystem",
+        "public_evidence_links",
+        "readiness_score",
+        "rank",
+        "missing_dimensions",
+        "date_checked",
+    }
+    assert required_part_c.issubset(df.columns)
     assert df["has_missing_evidence"].any()
     # Institutions with missing evidence should have completeness < 100% and explicit labels
     missing_rows = df[df["has_missing_evidence"]]

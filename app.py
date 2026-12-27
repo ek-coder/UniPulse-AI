@@ -74,9 +74,9 @@ def render_sidebar_chrome(model_status) -> None:
         status_text = "Model not pulled"
         sub_text = f"Run: ollama pull {model_status.model_name}"
     else:
-        dot_color = "#4F46E5"
-        status_text = "Passage mode active"
-        sub_text = "Verified citations ready"
+        dot_color = "#F59E0B"
+        status_text = "Ollama offline (Fallback)"
+        sub_text = "Non-LLM passage fallback · run ollama serve"
 
     st.sidebar.markdown(
         f"""
@@ -108,12 +108,12 @@ def render_overview() -> None:
     if model_status.ollama_online and model_status.model_available:
         pill_html = (
             '<span class="up-pill up-pill-success">'
-            '<span class="up-dot up-dot-success"></span>Local AI online</span>'
+            '<span class="up-dot up-dot-success"></span>Local AI online (Qwen2.5-3B)</span>'
         )
     elif model_status.provider == "cloud" and model_status.cloud_ready:
         pill_html = (
             '<span class="up-pill up-pill-success">'
-            '<span class="up-dot up-dot-success"></span>Cloud AI online</span>'
+            '<span class="up-dot up-dot-success"></span>Cloud fallback online</span>'
         )
     elif model_status.ollama_online:
         pill_html = (
@@ -122,8 +122,8 @@ def render_overview() -> None:
         )
     else:
         pill_html = (
-            '<span class="up-pill up-pill-indigo">'
-            '<span class="up-dot up-dot-indigo"></span>Verified passage mode</span>'
+            '<span class="up-pill up-pill-warning">'
+            '<span class="up-dot up-dot-warning"></span>Fallback mode (Ollama offline)</span>'
         )
 
     st.markdown(
@@ -261,7 +261,7 @@ def render_overview() -> None:
 
             quick_question = st.text_input(
                 "Question",
-                placeholder="e.g. What are the exam eligibility rules?",
+                placeholder="e.g. What is the minimum attendance for End Semester Exams?",
                 label_visibility="collapsed",
                 key="overview_quick_question",
             )
@@ -278,9 +278,9 @@ def render_overview() -> None:
             st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
             st.caption("Try a one-click question")
             for sample_q in (
-                "What is the minimum attendance required for exam eligibility?",
-                "When can medical attendance condonation be granted?",
-                "What is the fee and deadline for exam re-evaluation?",
+                "What is the minimum attendance percentage mandated in each course?",
+                "Within how many days must a medical certificate be submitted?",
+                "What is the maximum credit limit per semester?",
             ):
                 if st.button(f"💬  {sample_q}", key=f"sample_q_{hash(sample_q)}", width="stretch"):
                     st.session_state["prefill_question"] = sample_q

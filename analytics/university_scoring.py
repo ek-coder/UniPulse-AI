@@ -71,18 +71,25 @@ def load_universities_df(csv_path: Optional[Path] = None) -> pd.DataFrame:
 
 
 def get_top_five_summary(df: pd.DataFrame) -> pd.DataFrame:
-    """Return top five universities with their key strengths and scoring rationale."""
+    """Return top five universities with their key strengths, evidence, and scoring rationale."""
     if df.empty:
         return df
     cols = [
         "rank",
         "university_name",
         "state",
+        "official_website",
         "readiness_score",
         "evidence_completeness_pct",
         "missing_dimensions",
+        "ai_ml_programmes_research",
+        "digital_learning_infrastructure",
+        "industry_partnerships",
+        "innovation_incubation_ecosystem",
         "scoring_rationale",
         "evidence_summary",
+        "public_evidence_links",
+        "date_checked",
         "source_date",
     ]
     existing = [c for c in cols if c in df.columns]
