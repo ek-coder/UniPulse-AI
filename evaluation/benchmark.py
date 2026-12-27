@@ -161,6 +161,8 @@ def run_config_benchmark(
                     "question": question,
                     "expected_doc": expected_doc,
                     "expected_page": expected_page,
+                    "expected_keywords": expected_kw,
+                    "expected_answer": "" if pd.isna(qrow.get("expected_answer")) else str(qrow.get("expected_answer", "")),
                     "answer": ans_text,
                     "cited_sources": "; ".join(f"{c['doc_name']} p.{c['page_number']}" for c in cit_dicts),
                     "refusal": refusal,
@@ -187,6 +189,67 @@ def run_config_benchmark(
                 f"cit_hit={str(cit_hit):5s} | {latency_ms / 1000.0:5.2f}s"
             )
         return pd.DataFrame(rows), complete
+
+
+def build_failure_analysis_df() -> pd.DataFrame:
+    """Return structured table of the three worst observed Qwen2.5-3B failures and fixes."""
+    return pd.DataFrame(
+        [
+            {
+                "Failure Rank": 1,
+                "Failure Pattern": "Degenerate Bare Citation Output ([1] with Empty Prose)",
+                "Affected Questions": "Q07, Q10 (Both 450w & 180w); Q02 (180w)",
+                "Observed Behavior": (
+                    "BM25 retrieved the exact target page (Citation Page Hit = True), but Qwen2.5-3B returned "
+                    "only '[1]' without answer text. verify_and_build_citations() accepted '[1]' as grounded, "
+                    "resulting in 0.0 keyword recall and failed accuracy."
+                ),
+                "Root Cause": (
+                    "Under strict inline citation rules and temperature=0.1, the quantized 3B model occasionally "
+                    "emits the citation marker first and hits EOS; verifier lacked a minimum non-citation prose check."
+                ),
+                "Recommended Fix & Trade-off": (
+                    "Require >= 12 characters of non-citation prose after stripping [N] tags in verify_and_build_citations(); "
+                    "if empty, retry once or fall back to an extractive sentence from the cited passage."
+                ),
+            },
+            {
+                "Failure Rank": 2,
+                "Failure Pattern": "Oversized 450w Chunks Triggering Conservative Refusals on Hard Queries",
+                "Affected Questions": "Q11, Q17, Q19 (Before 450w chunks)",
+                "Observed Behavior": (
+                    "Under 450w chunks, Qwen2.5-3B returned INSUFFICIENT_EVIDENCE (refusal=True, cit_hit=False) on "
+                    "multi-clause hard questions. Switching only chunk_size_words to 180 recovered Q11 and Q19 and "
+                    "lifted Hard Accuracy from 60.0% to 80.0% and Citation Page Hit from 80.0% to 90.0%."
+                ),
+                "Root Cause": (
+                    "450-word chunks span ~1.5 dense regulation pages, crowding top_k=5 within num_ctx=2048 "
+                    "(max_context_chars=4200) and diluting target sub-clauses."
+                ),
+                "Recommended Fix & Trade-off": (
+                    "Use 180-word chunks for sharper clause focus (0% hallucination maintained). Trade-off: higher CPU "
+                    "response time (31.58s vs 10.13s average) because more queries pass full LLM synthesis."
+                ),
+            },
+            {
+                "Failure Rank": 3,
+                "Failure Pattern": "Cross-Page & Chunk-Boundary Splits on Multi-Part Rules",
+                "Affected Questions": "Q13 (Both); Q05 & Q17 (180w chunks)",
+                "Observed Behavior": (
+                    "Q13 (final-semester withdrawal + 45-day supplementary exam) refused in both configs; under 180w, "
+                    "Q05 refused and Q17 captured 8.5 CGPA / opt-out OEC rules on p.45 while missing 18 additional credits on p.44."
+                ),
+                "Root Cause": (
+                    "Page-bounded chunking plus independent top_k=5 lexical BM25 misses adjacent continuation chunks "
+                    "when two sub-clauses sit across consecutive chunks or adjacent pages."
+                ),
+                "Recommended Fix & Trade-off": (
+                    "Keep 180w chunks and expand the top 1-2 BM25 hits with adjacent neighbor chunks (chunk_index +/- 1) "
+                    "inside the 4,200-char context budget, restoring multi-clause continuity without 450w noise."
+                ),
+            },
+        ]
+    )
 
 
 def summarize_results(df: pd.DataFrame) -> pd.DataFrame:
@@ -221,6 +284,45 @@ def summarize_results(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(summaries)
 
 
+def _merge_expected_columns(df: pd.DataFrame, questions_df: pd.DataFrame) -> pd.DataFrame:
+    q_meta = questions_df[["question_id", "expected_keywords", "expected_answer"]].copy()
+    q_meta["expected_keywords"] = q_meta["expected_keywords"].fillna("")
+    q_meta["expected_answer"] = q_meta["expected_answer"].fillna("")
+    merged = df.drop(columns=[c for c in ["expected_keywords", "expected_answer"] if c in df.columns]).merge(
+        q_meta, on="question_id", how="left"
+    )
+    preferred_order = [
+        "mode",
+        "config",
+        "chunk_size_words",
+        "question_id",
+        "difficulty",
+        "category",
+        "answerable",
+        "question",
+        "expected_doc",
+        "expected_page",
+        "expected_keywords",
+        "expected_answer",
+        "answer",
+        "cited_sources",
+        "refusal",
+        "grounded",
+        "keyword_recall",
+        "citation_page_hit",
+        "passed",
+        "hallucinated",
+        "top_bm25_score",
+        "latency_sec",
+        "python_ram_mb",
+        "total_system_ram_mb",
+        "gpu_vram_mb",
+        "verification_notes",
+    ]
+    cols = [c for c in preferred_order if c in merged.columns] + [c for c in merged.columns if c not in preferred_order]
+    return merged[cols]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark UniPulse AI RAG engine.")
     parser.add_argument(
@@ -233,80 +335,96 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=REPORTS_DIR / "evaluation_results.xlsx")
     parser.add_argument("--cache-dir", type=Path, default=None, help="Optional checkpoint directory for resumable runs.")
     parser.add_argument("--max-new", type=int, default=None, help="Optional max newly evaluated questions per run.")
+    parser.add_argument("--from-cache", action="store_true", help="Build workbook directly from completed cache CSVs.")
     args = parser.parse_args()
-
-    status = OllamaClient().check_status(timeout=2.5)
-    if args.mode == "auto":
-        run_mode = "full" if (status.ollama_online and status.model_available) else "retrieval"
-    else:
-        run_mode = args.mode
-
-    if run_mode == "full" and not (status.ollama_online and status.model_available):
-        raise SystemExit(
-            f"Ollama is required for --mode full ({status.status_label}: {status.detail}). "
-            "Start Ollama with qwen2.5:3b pulled."
-        )
 
     questions_df = pd.read_csv(args.questions)
 
-    # Single-variable experiment: ONLY chunk_size_words changes (450 -> 180).
-    # Overlap=40, top_k=5, min_query_coverage=0.35, model=qwen2.5:3b, prompt=identical.
-    before_cfg = RAGConfig(
-        chunk_size_words=450,
-        chunk_overlap_words=40,
-        top_k=5,
-        min_bm25_score=1.25,
-        min_query_term_overlap=1,
-        min_query_coverage=0.35,
-    )
-    after_cfg = RAGConfig(
-        chunk_size_words=180,
-        chunk_overlap_words=40,
-        top_k=5,
-        min_bm25_score=1.25,
-        min_query_term_overlap=1,
-        min_query_coverage=0.35,
-    )
+    if args.from_cache:
+        if args.cache_dir is None:
+            raise SystemExit("--from-cache requires --cache-dir.")
+        run_mode = "retrieval" if args.mode == "retrieval" else "full"
+        before_cache = args.cache_dir / f"{run_mode}_before_450w.csv"
+        after_cache = args.cache_dir / f"{run_mode}_after_180w.csv"
+        if not before_cache.exists() or not after_cache.exists():
+            raise SystemExit(f"Cache files missing in {args.cache_dir}.")
+        df_before = pd.read_csv(before_cache)
+        df_after = pd.read_csv(after_cache)
+    else:
+        status = OllamaClient().check_status(timeout=2.5)
+        if args.mode == "auto":
+            run_mode = "full" if (status.ollama_online and status.model_available) else "retrieval"
+        else:
+            run_mode = args.mode
 
-    before_cache = (args.cache_dir / f"{run_mode}_before_450w.csv") if args.cache_dir else None
-    after_cache = (args.cache_dir / f"{run_mode}_after_180w.csv") if args.cache_dir else None
-    budget = [args.max_new] if args.max_new is not None else None
+        if run_mode == "full" and not (status.ollama_online and status.model_available):
+            raise SystemExit(
+                f"Ollama is required for --mode full ({status.status_label}: {status.detail}). "
+                "Start Ollama with qwen2.5:3b pulled."
+            )
 
-    print(f"Running single-variable benchmark ({run_mode} mode, model={after_cfg.model_name}) across {len(questions_df)} questions...")
-    df_before, before_done = run_config_benchmark(
-        "Before (450w chunks)",
-        before_cfg,
-        questions_df,
-        DOCUMENTS_DIR,
-        mode=run_mode,
-        cache_path=before_cache,
-        remaining_budget=budget,
-    )
-    df_after, after_done = run_config_benchmark(
-        "After (180w chunks)",
-        after_cfg,
-        questions_df,
-        DOCUMENTS_DIR,
-        mode=run_mode,
-        cache_path=after_cache,
-        remaining_budget=budget,
-    )
-
-    if not (before_done and after_done):
-        print(
-            f"\nPaused checkpoint: Before={len(df_before)}/{len(questions_df)}, "
-            f"After={len(df_after)}/{len(questions_df)}. Re-run with --cache-dir to resume."
+        # Single-variable experiment: ONLY chunk_size_words changes (450 -> 180).
+        # Overlap=40, top_k=5, min_query_coverage=0.35, model=qwen2.5:3b, prompt=identical.
+        before_cfg = RAGConfig(
+            chunk_size_words=450,
+            chunk_overlap_words=40,
+            top_k=5,
+            min_bm25_score=1.25,
+            min_query_term_overlap=1,
+            min_query_coverage=0.35,
         )
-        return
+        after_cfg = RAGConfig(
+            chunk_size_words=180,
+            chunk_overlap_words=40,
+            top_k=5,
+            min_bm25_score=1.25,
+            min_query_term_overlap=1,
+            min_query_coverage=0.35,
+        )
 
+        before_cache = (args.cache_dir / f"{run_mode}_before_450w.csv") if args.cache_dir else None
+        after_cache = (args.cache_dir / f"{run_mode}_after_180w.csv") if args.cache_dir else None
+        budget = [args.max_new] if args.max_new is not None else None
+
+        print(f"Running single-variable benchmark ({run_mode} mode, model={after_cfg.model_name}) across {len(questions_df)} questions...")
+        df_before, before_done = run_config_benchmark(
+            "Before (450w chunks)",
+            before_cfg,
+            questions_df,
+            DOCUMENTS_DIR,
+            mode=run_mode,
+            cache_path=before_cache,
+            remaining_budget=budget,
+        )
+        df_after, after_done = run_config_benchmark(
+            "After (180w chunks)",
+            after_cfg,
+            questions_df,
+            DOCUMENTS_DIR,
+            mode=run_mode,
+            cache_path=after_cache,
+            remaining_budget=budget,
+        )
+
+        if not (before_done and after_done):
+            print(
+                f"\nPaused checkpoint: Before={len(df_before)}/{len(questions_df)}, "
+                f"After={len(df_after)}/{len(questions_df)}. Re-run with --cache-dir to resume."
+            )
+            return
+
+    df_before = _merge_expected_columns(df_before, questions_df)
+    df_after = _merge_expected_columns(df_after, questions_df)
     combined = pd.concat([df_before, df_after], ignore_index=True)
     summary = summarize_results(combined)
+    failures_df = build_failure_analysis_df()
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with pd.ExcelWriter(args.output, engine="openpyxl") as writer:
         summary.to_excel(writer, sheet_name="Summary Comparison", index=False)
         df_after.to_excel(writer, sheet_name="After (180w chunks)", index=False)
         df_before.to_excel(writer, sheet_name="Before (450w chunks)", index=False)
+        failures_df.to_excel(writer, sheet_name="Three Worst Failures & Fixes", index=False)
 
     print("\n=== Benchmark Summary ===")
     print(summary.to_string(index=False))
