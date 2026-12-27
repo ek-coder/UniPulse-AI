@@ -58,6 +58,52 @@ class RAGResponse:
     generation_ms: float = 0.0
     top_bm25_score: float = 0.0
     verification_notes: str = ""
+    mode: str = "ollama"
+
+
+def synthesize_extractive_answer(
+    question: str,
+    retrieved: Sequence[RetrievedChunk],
+    max_sentences: int = 3,
+) -> str:
+    """Build a concise, strictly grounded answer directly from top retrieved sentences.
+
+    Used as a transparent fallback when local Ollama is unavailable (e.g. hosted Cloud Run).
+    """
+    q_tokens = set(tokenize(question, remove_stopwords=True))
+    scored_sentences: List[tuple[float, int, str]] = []
+
+    for idx, item in enumerate(retrieved[:3], start=1):
+        raw_text = item.chunk.text.strip()
+        # Split on sentence boundaries while keeping clause labels intact
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw_text) if len(s.strip()) > 20]
+        if not sentences:
+            sentences = [raw_text]
+        for sent in sentences:
+            s_tokens = set(tokenize(sent, remove_stopwords=True))
+            overlap = len(q_tokens.intersection(s_tokens))
+            if overlap == 0 and idx > 1:
+                continue
+            score = overlap * 2.0 + (item.score * 0.1) - (idx * 0.15)
+            scored_sentences.append((score, idx, sent))
+
+    if not scored_sentences:
+        top = retrieved[0].chunk.text.strip()
+        excerpt = top[:360].rsplit(" ", 1)[0] + ("…" if len(top) > 360 else "")
+        return f"From the indexed policy document: {excerpt} [1]"
+
+    scored_sentences.sort(key=lambda x: x[0], reverse=True)
+    chosen: List[str] = []
+    seen_texts = set()
+    for _, idx, sent in scored_sentences:
+        norm = sent.lower()
+        if norm in seen_texts:
+            continue
+        seen_texts.add(norm)
+        chosen.append(f"{sent} [{idx}]")
+        if len(chosen) >= max_sentences:
+            break
+    return " ".join(chosen)
 
 
 def ingest_pdf(
@@ -326,6 +372,7 @@ def answer_question(
     config: Optional[RAGConfig] = None,
     llm_client: Optional[OllamaClient] = None,
     chat_history: Optional[List[Dict[str, str]]] = None,
+    allow_extractive_fallback: bool = False,
 ) -> RAGResponse:
     """Execute the full RAG pipeline: retrieve -> gate -> generate -> verify citations."""
     cfg = config or RAGConfig()
@@ -374,13 +421,28 @@ def answer_question(
             ),
         )
 
+    from core.llm import OllamaError
+
     context_block = _format_context_passages(retrieved, max_chars=cfg.max_context_chars)
     messages = _build_messages(question=question, context_block=context_block, chat_history=chat_history)
 
-    llm_resp = client.chat(messages=messages)
+    used_mode = "ollama"
+    try:
+        llm_resp = client.chat(messages=messages)
+        raw_text = llm_resp.text
+        gen_ms = llm_resp.latency_ms
+    except OllamaError:
+        if not allow_extractive_fallback:
+            raise
+        used_mode = "extractive"
+        raw_text = synthesize_extractive_answer(question, retrieved)
+        gen_ms = 0.0
+
     cleaned_answer, citations, grounded, is_refusal, notes = verify_and_build_citations(
-        llm_resp.text, retrieved
+        raw_text, retrieved
     )
+    if used_mode == "extractive" and grounded:
+        notes = f"Verified passage extraction fallback (Ollama offline). {notes}"
 
     total_ms = (time.perf_counter() - total_start) * 1000.0
     return RAGResponse(
@@ -392,7 +454,8 @@ def answer_question(
         refusal=is_refusal,
         latency_ms=total_ms,
         retrieval_ms=retrieval_ms,
-        generation_ms=llm_resp.latency_ms,
+        generation_ms=gen_ms,
         top_bm25_score=top_score,
         verification_notes=notes,
+        mode=used_mode,
     )

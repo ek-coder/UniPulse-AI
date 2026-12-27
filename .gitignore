@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 .venv/
 venv/
+vendor/
 env/
 
 # Local Databases & Private Runtime Files

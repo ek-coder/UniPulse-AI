@@ -74,26 +74,25 @@ class BM25Retriever:
         scores = self._bm25.get_scores(query_tokens)
         query_token_set = set(query_tokens)
 
-        ranked_indices = sorted(
-            range(len(self.chunks)),
-            key=lambda idx: float(scores[idx]),
-            reverse=True,
-        )[:top_k]
-
-        results: List[RetrievedChunk] = []
-        for idx in ranked_indices:
-            score = float(scores[idx])
-            if score <= 0.0:
-                continue
+        scored_items: List[tuple[int, float, List[str], float]] = []
+        for idx in range(len(self.chunks)):
+            raw_score = float(scores[idx])
             chunk_tokens = set(self._tokenized_corpus[idx])
             matched = sorted(query_token_set.intersection(chunk_tokens))
             coverage = len(matched) / max(len(query_token_set), 1)
-            results.append(
-                RetrievedChunk(
-                    chunk=self.chunks[idx],
-                    score=score,
-                    matched_terms=matched,
-                    query_coverage=coverage,
-                )
+            effective_score = raw_score
+            if effective_score <= 0.0 and len(self.chunks) <= 3 and matched:
+                effective_score = len(matched) * 1.5
+            if effective_score > 0.0:
+                scored_items.append((idx, effective_score, matched, coverage))
+
+        scored_items.sort(key=lambda x: x[1], reverse=True)
+        return [
+            RetrievedChunk(
+                chunk=self.chunks[idx],
+                score=score,
+                matched_terms=matched,
+                query_coverage=coverage,
             )
-        return results
+            for idx, score, matched, coverage in scored_items[:top_k]
+        ]

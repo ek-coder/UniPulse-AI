@@ -76,8 +76,8 @@ def main() -> None:
         '<span class="up-pill up-pill-success"><span class="up-dot up-dot-success"></span>'
         f'Local model · {model_status.model_name}</span>'
         if model_status.ollama_online and model_status.model_available
-        else '<span class="up-pill up-pill-warning"><span class="up-dot up-dot-warning"></span>'
-        f'{model_status.status_label}</span>'
+        else '<span class="up-pill up-pill-indigo"><span class="up-dot up-dot-success"></span>'
+        'Verified passage mode · Cloud</span>'
     )
 
     st.markdown(
@@ -85,7 +85,7 @@ def main() -> None:
         <div class="up-page-header">
             <div>
                 <h1 class="up-page-title">AI Assistant</h1>
-                <div class="up-page-subtitle">Ask policy and handbook questions grounded in your local documents</div>
+                <div class="up-page-subtitle">Ask policy and handbook questions grounded in your documents</div>
             </div>
             <div>{badge}</div>
         </div>
@@ -108,10 +108,10 @@ def main() -> None:
         return
 
     if not model_status.ollama_online or not model_status.model_available:
-        st.warning(
-            f"**{model_status.status_label}:** {model_status.detail}. "
-            "Start Ollama locally (`ollama serve`) and ensure `qwen2.5:3b` is pulled (`ollama pull qwen2.5:3b`) "
-            "to generate live local answers."
+        st.info(
+            "**Verified passage mode active:** Local Ollama (`qwen2.5:3b`) is not running on this host, "
+            "so answers are extracted directly from top-ranked verified policy passages with exact page citations "
+            "(and unanswerable questions are still refused). Run `ollama serve` locally for generative synthesis."
         )
 
     # Focused workspace controls: document scope + local chat history
@@ -197,6 +197,7 @@ def main() -> None:
                         db=db,
                         doc_ids=selected_doc_ids,
                         chat_history=history_for_llm,
+                        allow_extractive_fallback=True,
                     )
                 except OllamaError as exc:
                     err_text = (
@@ -212,9 +213,14 @@ def main() -> None:
             if rag_resp.refusal:
                 st.caption("Honest refusal: supporting evidence was missing or insufficient.")
             else:
+                mode_lbl = (
+                    "Qwen2.5-3B (Ollama)"
+                    if rag_resp.mode == "ollama"
+                    else "Verified passage extraction"
+                )
                 st.caption(
                     f"Answered in {rag_resp.latency_ms / 1000.0:.2f}s · "
-                    f"{len(cit_dicts)} verified source passage(s)"
+                    f"{len(cit_dicts)} verified source passage(s) · {mode_lbl}"
                 )
             _render_citations(db, cit_dicts, msg_key=f"live_{len(messages) + 1}")
             db.add_message(

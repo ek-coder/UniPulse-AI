@@ -94,3 +94,35 @@ def test_out_of_scope_question_triggers_honest_refusal():
         assert resp.grounded is False
         assert resp.citations == []
         assert "couldn't find" in resp.answer.lower()
+
+
+def test_extractive_fallback_when_ollama_offline():
+    from core.llm import OllamaError
+
+    class _OfflineClient:
+        def chat(self, messages, **kwargs):
+            raise OllamaError("Connection refused")
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(
+        (72, 72),
+        "Clause 6.1.1: Every student must maintain at least 75% attendance in each registered course for exam eligibility.",
+    )
+    pdf_bytes = doc.tobytes()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db = Database(Path(tmpdir) / "test.db")
+        ingest_pdf(db, source=pdf_bytes, filename="Academic Regulations.pdf")
+        resp = answer_question(
+            question="What is the minimum attendance required for exam eligibility?",
+            db=db,
+            config=RAGConfig(),
+            llm_client=_OfflineClient(),
+            allow_extractive_fallback=True,
+        )
+        assert resp.grounded is True
+        assert resp.refusal is False
+        assert resp.mode == "extractive"
+        assert "75%" in resp.answer
+        assert resp.citations and resp.citations[0].page_number == 1

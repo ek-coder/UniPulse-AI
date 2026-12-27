@@ -64,9 +64,9 @@ def render_sidebar_chrome(model_status) -> None:
         status_text = "Model not pulled"
         sub_text = f"Run: ollama pull {model_status.model_name}"
     else:
-        dot_color = "#F59E0B"
-        status_text = "Local AI offline"
-        sub_text = "Start Ollama for live Q&A"
+        dot_color = "#4F46E5"
+        status_text = "Passage mode active"
+        sub_text = "Local Ollama offline · verified citations"
 
     st.sidebar.markdown(
         f"""
@@ -107,8 +107,8 @@ def render_overview() -> None:
         )
     else:
         pill_html = (
-            '<span class="up-pill up-pill-warning">'
-            '<span class="up-dot up-dot-warning"></span>Local AI offline</span>'
+            '<span class="up-pill up-pill-indigo">'
+            '<span class="up-dot up-dot-success"></span>Verified passage mode</span>'
         )
 
     st.markdown(
