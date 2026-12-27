@@ -1,0 +1,170 @@
+"""Page 5: University Insights — 25 private Indian universities readiness index and public-evidence explorer."""
+
+import plotly.graph_objects as go
+import streamlit as st
+
+from analytics.university_scoring import (
+    SCORING_WEIGHTS,
+    get_top_five_summary,
+    load_universities_df,
+)
+
+
+def main() -> None:
+    st.markdown(
+        """
+        <div class="up-page-header">
+            <div>
+                <h1 class="up-page-title">University readiness index</h1>
+                <div class="up-page-subtitle">25 private Indian universities · Public-data methodology</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    df = load_universities_df()
+    if df.empty:
+        st.markdown(
+            """
+            <div class="up-empty-state">
+                <h3 style="margin-top:0;color:#0F172A;">University scoring dataset not found</h3>
+                <p>Ensure <code>data/universities.csv</code> is present in the workspace.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        return
+
+    with st.container(border=True):
+        st.subheader("Readiness score breakdown")
+        w_cols = st.columns(2, gap="large")
+        items = list(SCORING_WEIGHTS.values())
+        for idx, (label, weight) in enumerate(items):
+            pct = int(round(weight * 100))
+            with w_cols[idx % 2]:
+                st.markdown(
+                    f"""
+                    <div style="margin-bottom:0.75rem;">
+                        <div style="display:flex;justify-content:space-between;font-size:0.88rem;font-weight:500;margin-bottom:4px;">
+                            <span>{label}</span>
+                            <span><strong>{pct}%</strong></span>
+                        </div>
+                        <div style="height:8px;background:#E2E8F0;border-radius:999px;overflow:hidden;">
+                            <div style="width:{pct * 3.5}%;max-width:100%;height:100%;background:#4F46E5;border-radius:999px;"></div>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        st.caption(
+            "Missing-evidence rule: When a university lacks public disclosure for a dimension, it is explicitly marked "
+            "as Missing and excluded from the denominator—never treated as proof that the institution lacks capability."
+        )
+
+    with st.container(border=True):
+        st.subheader("Leaderboard (25 private Indian universities)")
+        f1, f2 = st.columns([1.2, 1.0])
+        with f1:
+            states = sorted(df["state"].dropna().unique().tolist())
+            selected_states = st.multiselect("Filter by state", options=states, default=states)
+        with f2:
+            only_complete = st.checkbox("Show only 100% evidence-complete institutions", value=False)
+
+        view = df[df["state"].isin(selected_states)] if selected_states else df.iloc[0:0]
+        if only_complete:
+            view = view[~view["has_missing_evidence"]]
+
+        display_df = view[
+            [
+                "rank",
+                "university_name",
+                "state",
+                "nirf_2025_band",
+                "readiness_score",
+                "evidence_completeness_pct",
+                "missing_dimensions",
+                "source_date",
+            ]
+        ].rename(
+            columns={
+                "rank": "Rank",
+                "university_name": "University",
+                "state": "State",
+                "nirf_2025_band": "NIRF / Accreditation",
+                "readiness_score": "Readiness Score",
+                "evidence_completeness_pct": "Evidence (%)",
+                "missing_dimensions": "Missing Evidence",
+                "source_date": "Source Date",
+            }
+        )
+        st.dataframe(display_df, width="stretch", hide_index=True)
+
+    comp_col, top5_col = st.columns([1.1, 1.0], gap="large")
+    with comp_col:
+        with st.container(border=True):
+            st.subheader("Side-by-side comparison")
+            uni_names = df["university_name"].tolist()
+            picked = st.multiselect(
+                "Select 2–4 universities to compare",
+                options=uni_names,
+                default=uni_names[:3],
+                max_selections=4,
+            )
+            if picked:
+                sub = df[df["university_name"].isin(picked)]
+                dim_labels = [label for _, (label, _) in SCORING_WEIGHTS.items()]
+                dim_cols = list(SCORING_WEIGHTS.keys())
+                fig = go.Figure()
+                palette = ["#4F46E5", "#8B5CF6", "#16A34A", "#F59E0B"]
+                for i, (_, row) in enumerate(sub.iterrows()):
+                    vals = [float(row[c]) if row[c] == row[c] else 0.0 for c in dim_cols]
+                    text_vals = [f"{int(row[c])}" if row[c] == row[c] else "Missing" for c in dim_cols]
+                    fig.add_trace(
+                        go.Bar(
+                            name=row["university_name"],
+                            x=dim_labels,
+                            y=vals,
+                            text=text_vals,
+                            textposition="auto",
+                            marker_color=palette[i % len(palette)],
+                        )
+                    )
+                fig.update_layout(
+                    barmode="group",
+                    height=340,
+                    margin=dict(l=10, r=10, t=20, b=20),
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    yaxis=dict(title="Dimension score (0–100)", range=[0, 108]),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+                )
+                st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+
+    with top5_col:
+        with st.container(border=True):
+            st.subheader("Top 5 institutions explained")
+            top5 = get_top_five_summary(df)
+            for _, row in top5.iterrows():
+                with st.expander(
+                    f"#{int(row['rank'])} {row['university_name']} — Score {row['readiness_score']:.1f}",
+                    expanded=(int(row["rank"]) == 1),
+                ):
+                    st.write(row["scoring_rationale"])
+                    st.caption(f"**Evidence:** {row['evidence_summary']}")
+                    st.caption(f"Source date: {row['source_date']} · Completeness: {row['evidence_completeness_pct']}%")
+
+    with st.container(border=True):
+        st.subheader("Evidence & source inspector")
+        selected_uni = st.selectbox("Inspect university scoring record", options=df["university_name"].tolist())
+        rec = df[df["university_name"] == selected_uni].iloc[0]
+        i1, i2, i3 = st.columns(3)
+        i1.metric("Readiness Score", f"{rec['readiness_score']:.1f} / 100")
+        i2.metric("Evidence Completeness", f"{rec['evidence_completeness_pct']:.0f}%")
+        i3.metric("Missing Dimensions", rec["missing_dimensions"])
+        st.write(f"**Scoring rationale:** {rec['scoring_rationale']}")
+        st.write(f"**Public evidence summary:** {rec['evidence_summary']}")
+        st.write(f"**Reference:** {rec['source_reference']} (Source date: {rec['source_date']})")
+
+
+main()
