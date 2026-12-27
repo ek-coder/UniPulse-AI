@@ -3,6 +3,7 @@
 from typing import Dict, List
 import streamlit as st
 
+from core.config import RAGConfig
 from core.database import Database
 from core.llm import OllamaClient, OllamaError
 from core.rag_pipeline import answer_question, seed_sample_documents
@@ -69,7 +70,13 @@ def _render_citations(db: Database, citations: List[Dict], msg_key: str) -> None
 
 def main() -> None:
     db = _get_db()
-    model_status = OllamaClient().check_status(timeout=1.5)
+    custom_ollama_url = st.session_state.get("custom_ollama_url", "").strip()
+    rag_cfg = (
+        RAGConfig(ollama_base_url=custom_ollama_url)
+        if custom_ollama_url
+        else RAGConfig()
+    )
+    model_status = OllamaClient(rag_cfg).check_status(timeout=1.5)
     indexed_docs = db.list_documents(status="indexed")
 
     badge = (
@@ -109,10 +116,19 @@ def main() -> None:
 
     if not model_status.ollama_online or not model_status.model_available:
         st.info(
-            "**Verified passage mode active:** Local Ollama (`qwen2.5:3b`) is not running on this host, "
-            "so answers are extracted directly from top-ranked verified policy passages with exact page citations "
-            "(and unanswerable questions are still refused). Run `ollama serve` locally for generative synthesis."
+            "**Verified passage mode active:** Local Ollama (`qwen2.5:3b`) is not reachable at "
+            f"`{rag_cfg.ollama_base_url}`, so answers are extracted directly from verified policy passages "
+            "with exact page citations (and unanswerable questions are still refused)."
         )
+    with st.expander("Ollama runtime endpoint (optional)", expanded=False):
+        url_val = st.text_input(
+            "Ollama URL",
+            value=custom_ollama_url or rag_cfg.ollama_base_url,
+            help="Point a deployed Streamlit Cloud app to your laptop's Ollama via a secure tunnel (e.g. Cloudflare Tunnel) or UNIPULSE_OLLAMA_URL.",
+        )
+        if url_val.strip() != (custom_ollama_url or rag_cfg.ollama_base_url):
+            st.session_state["custom_ollama_url"] = url_val.strip()
+            st.rerun()
 
     # Focused workspace controls: document scope + local chat history
     ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([2.2, 1.5, 0.8], gap="medium")
@@ -196,6 +212,7 @@ def main() -> None:
                         question=question,
                         db=db,
                         doc_ids=selected_doc_ids,
+                        config=rag_cfg,
                         chat_history=history_for_llm,
                         allow_extractive_fallback=True,
                     )

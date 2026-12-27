@@ -48,16 +48,17 @@ On first launch, UniPulse AI automatically indexes the sample PDFs in `data/docu
 
 ---
 
-## Deploy Live with Ollama (`qwen2.5:3b`) — Free Docker Setup
+## Deploy Live (Free & Docker Options)
 
-The repository includes a single-container [`Dockerfile`](Dockerfile), [`start.sh`](start.sh), and [`.dockerignore`](.dockerignore) that bundle **Ollama (`qwen2.5:3b`) + Streamlit** together on port `7860`:
+### Option 1: Free 100% Public Hosting — Streamlit Community Cloud (+ Optional Ollama Tunnel)
+- Deploy `ek-coder/UniPulse-AI` (`main` branch, main file `app.py`) for **$0** at `https://share.streamlit.io`.
+- All 6 pages work immediately out of the box (using **Verified passage mode** with exact page citations and refusal gating when no Ollama server is attached).
+- To run **live `qwen2.5:3b` Ollama generation** on the deployed Streamlit Cloud site during a demo:
+  1. On your laptop, run `ollama serve` and expose it via a free temporary tunnel: `cloudflared tunnel --url http://localhost:11434`.
+  2. Paste the generated HTTPS tunnel URL into **Ollama runtime endpoint** on the AI Assistant page (or set `UNIPULSE_OLLAMA_URL` in Streamlit Cloud Secrets).
 
-### Option 1: Hugging Face Spaces (Free 16 GB RAM CPU Tier)
-1. Create a new Space at `https://huggingface.co/new-space` with **SDK = Docker** (`CPU basic · 2 vCPU · 16 GB RAM · Free`).
-2. Add your GitHub repo or push this repository (`Dockerfile`, `start.sh`, `app.py`, etc.) to the Space, setting `app_port: 7860` in the Space `README.md` YAML header if prompted.
-3. The Space image builds Ollama + `qwen2.5:3b` and boots both `ollama serve` and Streamlit automatically—so all workflows including live `Qwen2.5-3B-Instruct` generation run on the deployed URL.
-
-### Option 2: Local or Cloud Docker Host
+### Option 2: Single-Container Docker (`Ollama + Streamlit` together)
+Includes [`Dockerfile`](Dockerfile), [`start.sh`](start.sh), and [`.dockerignore`](.dockerignore) bundling Ollama (`qwen2.5:3b`) and Streamlit on port `7860` (requires a host with >= 4 GB RAM such as local Docker, a VPS, Hugging Face PRO Docker Spaces, or Cloud Run with >= 4 GiB RAM):
 ```bash
 docker build -t unipulse-ai .
 docker run -p 7860:7860 unipulse-ai
