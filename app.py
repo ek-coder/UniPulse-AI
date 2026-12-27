@@ -7,7 +7,7 @@ import streamlit as st
 
 from analytics.risk_model import classify_support_tiers
 from analytics.student_data import get_active_students_df
-from core.config import ASSETS_DIR, DEFAULT_BASELINE_ATTENDANCE, RAGConfig
+from core.config import ASSETS_DIR, DEFAULT_BASELINE_ATTENDANCE, resolve_runtime_config
 from core.database import Database
 from core.llm import OllamaClient
 from core.rag_pipeline import seed_sample_documents
@@ -59,6 +59,10 @@ def render_sidebar_chrome(model_status) -> None:
         dot_color = "#16A34A"
         status_text = "Local AI online"
         sub_text = f"Ollama · {model_status.model_name}"
+    elif model_status.provider == "cloud" and model_status.cloud_ready:
+        dot_color = "#16A34A"
+        status_text = "Cloud AI online"
+        sub_text = f"Free API · {model_status.model_name}"
     elif model_status.ollama_online:
         dot_color = "#F59E0B"
         status_text = "Model not pulled"
@@ -91,12 +95,7 @@ def render_sidebar_chrome(model_status) -> None:
 
 def _get_effective_ollama_status():
     custom_url = str(st.session_state.get("custom_ollama_url", "")).strip()
-    if not custom_url:
-        try:
-            custom_url = str(st.secrets.get("UNIPULSE_OLLAMA_URL", "")).strip()
-        except Exception:
-            custom_url = ""
-    cfg = RAGConfig(ollama_base_url=custom_url) if custom_url else RAGConfig()
+    cfg = resolve_runtime_config(custom_ollama_url=custom_url)
     return OllamaClient(cfg).check_status(timeout=1.5)
 
 
@@ -110,6 +109,11 @@ def render_overview() -> None:
         pill_html = (
             '<span class="up-pill up-pill-success">'
             '<span class="up-dot up-dot-success"></span>Local AI online</span>'
+        )
+    elif model_status.provider == "cloud" and model_status.cloud_ready:
+        pill_html = (
+            '<span class="up-pill up-pill-success">'
+            '<span class="up-dot up-dot-success"></span>Cloud AI online</span>'
         )
     elif model_status.ollama_online:
         pill_html = (

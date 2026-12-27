@@ -3,7 +3,7 @@
 from typing import Dict, List
 import streamlit as st
 
-from core.config import RAGConfig
+from core.config import resolve_runtime_config
 from core.database import Database
 from core.llm import OllamaClient, OllamaError
 from core.rag_pipeline import answer_question, seed_sample_documents
@@ -71,21 +71,25 @@ def _render_citations(db: Database, citations: List[Dict], msg_key: str) -> None
 def main() -> None:
     db = _get_db()
     custom_ollama_url = st.session_state.get("custom_ollama_url", "").strip()
-    rag_cfg = (
-        RAGConfig(ollama_base_url=custom_ollama_url)
-        if custom_ollama_url
-        else RAGConfig()
-    )
+    rag_cfg = resolve_runtime_config(custom_ollama_url=custom_ollama_url)
     model_status = OllamaClient(rag_cfg).check_status(timeout=1.5)
     indexed_docs = db.list_documents(status="indexed")
 
-    badge = (
-        '<span class="up-pill up-pill-success"><span class="up-dot up-dot-success"></span>'
-        f'Local model · {model_status.model_name}</span>'
-        if model_status.ollama_online and model_status.model_available
-        else '<span class="up-pill up-pill-indigo"><span class="up-dot up-dot-success"></span>'
-        'Verified passage mode · Cloud</span>'
-    )
+    if model_status.ollama_online and model_status.model_available:
+        badge = (
+            '<span class="up-pill up-pill-success"><span class="up-dot up-dot-success"></span>'
+            f'Local model · {model_status.model_name}</span>'
+        )
+    elif model_status.provider == "cloud" and model_status.cloud_ready:
+        badge = (
+            '<span class="up-pill up-pill-success"><span class="up-dot up-dot-success"></span>'
+            f'Cloud AI · {model_status.model_name}</span>'
+        )
+    else:
+        badge = (
+            '<span class="up-pill up-pill-indigo"><span class="up-dot up-dot-success"></span>'
+            'Verified passage mode · Cloud</span>'
+        )
 
     st.markdown(
         f"""
@@ -114,7 +118,7 @@ def main() -> None:
             st.switch_page("pages/2_Knowledge_Base.py")
         return
 
-    if not model_status.ollama_online or not model_status.model_available:
+    if not (model_status.ollama_online and model_status.model_available) and not model_status.cloud_ready:
         st.info(
             "**Verified passage mode active:** Local Ollama (`qwen2.5:3b`) is not reachable at "
             f"`{rag_cfg.ollama_base_url}`, so answers are extracted directly from verified policy passages "
@@ -214,6 +218,7 @@ def main() -> None:
                         doc_ids=selected_doc_ids,
                         config=rag_cfg,
                         chat_history=history_for_llm,
+                        allow_cloud_fallback=True,
                         allow_extractive_fallback=True,
                     )
                 except OllamaError as exc:
@@ -230,11 +235,12 @@ def main() -> None:
             if rag_resp.refusal:
                 st.caption("Honest refusal: supporting evidence was missing or insufficient.")
             else:
-                mode_lbl = (
-                    "Qwen2.5-3B (Ollama)"
-                    if rag_resp.mode == "ollama"
-                    else "Verified passage extraction"
-                )
+                if rag_resp.mode == "ollama":
+                    mode_lbl = f"{rag_cfg.model_name} (Ollama)"
+                elif rag_resp.mode == "cloud":
+                    mode_lbl = f"{rag_cfg.cloud_model_name} (Cloud AI)"
+                else:
+                    mode_lbl = "Verified passage extraction"
                 st.caption(
                     f"Answered in {rag_resp.latency_ms / 1000.0:.2f}s · "
                     f"{len(cit_dicts)} verified source passage(s) · {mode_lbl}"

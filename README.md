@@ -50,10 +50,16 @@ On first launch, UniPulse AI automatically indexes the sample PDFs in `data/docu
 
 ## Deploy Live (Free & Docker Options)
 
-### Option 1: Free 100% Public Hosting — Streamlit Community Cloud (+ Optional Ollama Tunnel)
+### Option 1: Free 100% Public Hosting — Streamlit Community Cloud (24/7 Free LLM Fallback or Ollama Tunnel)
 - Deploy `ek-coder/UniPulse-AI` (`main` branch, main file `app.py`) for **$0** at `https://share.streamlit.io`.
-- All 6 pages work immediately out of the box (using **Verified passage mode** with exact page citations and refusal gating when no Ollama server is attached).
-- To run **live `qwen2.5:3b` Ollama generation** on the deployed Streamlit Cloud site during a demo:
+- **24/7 Generative AI for all visitors (recommended for public demos):** Add a free-tier OpenAI-compatible key (e.g. from Groq or OpenRouter, no credit card required) in Streamlit Cloud **App Settings → Secrets**:
+  ```toml
+  UNIPULSE_CLOUD_API_KEY = "your-free-api-key"
+  UNIPULSE_CLOUD_API_URL = "https://api.groq.com/openai/v1"
+  UNIPULSE_CLOUD_MODEL = "llama-3.1-8b-instant"
+  ```
+  Local Ollama (`qwen2.5:3b`) is always tried first; when Ollama is offline, the app seamlessly uses this verified cloud fallback while keeping the exact same BM25 retrieval gate and citation verifier.
+- **Or tunnel your laptop's Ollama (`qwen2.5:3b`):**
   1. On your laptop, run `ollama serve` and expose it via a free temporary tunnel: `cloudflared tunnel --url http://localhost:11434`.
   2. Paste the generated HTTPS tunnel URL into **Ollama runtime endpoint** on the AI Assistant page (or set `UNIPULSE_OLLAMA_URL` in Streamlit Cloud Secrets).
 

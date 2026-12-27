@@ -371,7 +371,9 @@ def answer_question(
     doc_ids: Optional[List[int]] = None,
     config: Optional[RAGConfig] = None,
     llm_client: Optional[OllamaClient] = None,
+    cloud_client: Optional[Any] = None,
     chat_history: Optional[List[Dict[str, str]]] = None,
+    allow_cloud_fallback: bool = False,
     allow_extractive_fallback: bool = False,
 ) -> RAGResponse:
     """Execute the full RAG pipeline: retrieve -> gate -> generate -> verify citations."""
@@ -421,7 +423,7 @@ def answer_question(
             ),
         )
 
-    from core.llm import OllamaError
+    from core.llm import CloudLLMError, OllamaError, OpenAICompatibleClient
 
     context_block = _format_context_passages(retrieved, max_chars=cfg.max_context_chars)
     messages = _build_messages(question=question, context_block=context_block, chat_history=chat_history)
@@ -432,16 +434,32 @@ def answer_question(
         raw_text = llm_resp.text
         gen_ms = llm_resp.latency_ms
     except OllamaError:
-        if not allow_extractive_fallback:
+        c_client = cloud_client or OpenAICompatibleClient(cfg)
+        if allow_cloud_fallback and c_client.is_configured():
+            try:
+                cloud_resp = c_client.chat(messages=messages)
+                used_mode = "cloud"
+                raw_text = cloud_resp.text
+                gen_ms = cloud_resp.latency_ms
+            except CloudLLMError:
+                if not allow_extractive_fallback:
+                    raise
+                used_mode = "extractive"
+                raw_text = synthesize_extractive_answer(question, retrieved)
+                gen_ms = 0.0
+        elif allow_extractive_fallback:
+            used_mode = "extractive"
+            raw_text = synthesize_extractive_answer(question, retrieved)
+            gen_ms = 0.0
+        else:
             raise
-        used_mode = "extractive"
-        raw_text = synthesize_extractive_answer(question, retrieved)
-        gen_ms = 0.0
 
     cleaned_answer, citations, grounded, is_refusal, notes = verify_and_build_citations(
         raw_text, retrieved
     )
-    if used_mode == "extractive" and grounded:
+    if used_mode == "cloud" and grounded:
+        notes = f"Cloud LLM fallback ({cfg.cloud_model_name}). {notes}"
+    elif used_mode == "extractive" and grounded:
         notes = f"Verified passage extraction fallback (Ollama offline). {notes}"
 
     total_ms = (time.perf_counter() - total_start) * 1000.0
