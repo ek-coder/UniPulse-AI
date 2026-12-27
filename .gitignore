@@ -1,0 +1,27 @@
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Local Databases & Private Runtime Files
+*.db
+*.sqlite
+*.sqlite3
+data/uploads/
+data/custom_students.csv
+data/runtime/
+.streamlit/secrets.toml
+
+# Testing & Caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
