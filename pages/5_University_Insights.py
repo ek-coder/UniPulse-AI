@@ -81,13 +81,14 @@ def main() -> None:
                 selected_states = st.multiselect(
                     "States",
                     options=states,
-                    default=states,
+                    default=[],
+                    placeholder="All states (filter optional)",
                     label_visibility="collapsed",
                 )
             with f3:
                 only_complete = st.checkbox("100% evidence only", value=False)
 
-            view = df[df["state"].isin(selected_states)] if selected_states else df.iloc[0:0]
+            view = df[df["state"].isin(selected_states)] if selected_states else df
             if search_txt:
                 view = view[
                     view["university_name"].str.lower().str.contains(search_txt, na=False)
@@ -109,14 +110,14 @@ def main() -> None:
                 ]
             ].rename(
                 columns={
-                    "rank": "Rank",
+                    "rank": "#",
                     "university_name": "University",
                     "state": "State",
-                    "nirf_2025_band": "NIRF / Accreditation",
-                    "readiness_score": "Readiness Score",
-                    "evidence_completeness_pct": "Evidence (%)",
-                    "missing_dimensions": "Missing Evidence",
-                    "source_date": "Source Date",
+                    "nirf_2025_band": "NIRF / Band",
+                    "readiness_score": "Score",
+                    "evidence_completeness_pct": "Evidence %",
+                    "missing_dimensions": "Missing",
+                    "source_date": "Date",
                 }
             )
             st.dataframe(display_df, width="stretch", hide_index=True)

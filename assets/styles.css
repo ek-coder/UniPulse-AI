@@ -185,14 +185,17 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border-radius: 14px;
     padding: 1.05rem 1.2rem;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-    height: 100%;
+    min-height: 126px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
 }
 
 .up-kpi-top {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.45rem;
 }
 
 .up-kpi-label {
@@ -235,7 +238,10 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
 .up-kpi-sub {
     font-size: 0.78rem;
     color: var(--up-text-subtle);
-    margin-top: 0.4rem;
+    margin-top: 0.35rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* Citation Card */
@@ -268,6 +274,10 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     border-top: 3px solid var(--up-primary);
     border-radius: 12px;
     padding: 0.95rem 1.1rem;
+    min-height: 126px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
 }
 
 /* Empty State */

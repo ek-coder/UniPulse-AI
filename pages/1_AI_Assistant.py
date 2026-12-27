@@ -186,10 +186,10 @@ def main() -> None:
             )
             s1, s2 = st.columns(2, gap="small")
             starters = [
-                "What is the minimum attendance required for exam eligibility?",
-                "When can medical attendance condonation be granted?",
-                "What is the fee and deadline for exam re-evaluation?",
-                "How many books can an undergraduate student borrow from the library?",
+                "Minimum attendance for exam eligibility?",
+                "Medical attendance condonation rules?",
+                "Exam re-evaluation fee and deadline?",
+                "Undergraduate library borrowing limits?",
             ]
             for idx, q_text in enumerate(starters):
                 col = s1 if idx % 2 == 0 else s2
