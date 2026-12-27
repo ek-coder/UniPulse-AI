@@ -27,8 +27,8 @@ class RAGConfig:
     model_name: str = os.getenv("UNIPULSE_MODEL", "qwen2.5:3b")
     num_ctx: int = int(os.getenv("UNIPULSE_NUM_CTX", "2048"))
     temperature: float = 0.1
-    max_tokens: int = 450
-    request_timeout_sec: int = 90
+    max_tokens: int = int(os.getenv("UNIPULSE_MAX_TOKENS", "320"))
+    request_timeout_sec: int = int(os.getenv("UNIPULSE_TIMEOUT_SEC", "120"))
 
     # Chunking parameters (words-based for consistent token budget on 3B model)
     chunk_size_words: int = 180

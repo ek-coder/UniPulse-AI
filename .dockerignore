@@ -1,0 +1,14 @@
+.git/
+.venv/
+venv/
+vendor/
+env/
+__pycache__/
+*.pyc
+.pytest_cache/
+.cache/
+*.db
+*.sqlite
+*.sqlite3
+data/uploads/
+data/custom_students.csv

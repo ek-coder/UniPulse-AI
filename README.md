@@ -48,6 +48,23 @@ On first launch, UniPulse AI automatically indexes the sample PDFs in `data/docu
 
 ---
 
+## Deploy Live with Ollama (`qwen2.5:3b`) — Free Docker Setup
+
+The repository includes a single-container [`Dockerfile`](Dockerfile), [`start.sh`](start.sh), and [`.dockerignore`](.dockerignore) that bundle **Ollama (`qwen2.5:3b`) + Streamlit** together on port `7860`:
+
+### Option 1: Hugging Face Spaces (Free 16 GB RAM CPU Tier)
+1. Create a new Space at `https://huggingface.co/new-space` with **SDK = Docker** (`CPU basic · 2 vCPU · 16 GB RAM · Free`).
+2. Add your GitHub repo or push this repository (`Dockerfile`, `start.sh`, `app.py`, etc.) to the Space, setting `app_port: 7860` in the Space `README.md` YAML header if prompted.
+3. The Space image builds Ollama + `qwen2.5:3b` and boots both `ollama serve` and Streamlit automatically—so all workflows including live `Qwen2.5-3B-Instruct` generation run on the deployed URL.
+
+### Option 2: Local or Cloud Docker Host
+```bash
+docker build -t unipulse-ai .
+docker run -p 7860:7860 unipulse-ai
+```
+
+---
+
 ## Using Your Own University Data (No Code Changes)
 
 - **Documents:** Upload any searchable university handbook, circular, or regulation PDF directly on the **Knowledge Base** page.
