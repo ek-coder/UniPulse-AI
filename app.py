@@ -7,7 +7,7 @@ import streamlit as st
 
 from analytics.risk_model import classify_support_tiers
 from analytics.student_data import get_active_students_df
-from core.config import ASSETS_DIR, DEFAULT_BASELINE_ATTENDANCE
+from core.config import ASSETS_DIR, DEFAULT_BASELINE_ATTENDANCE, RAGConfig
 from core.database import Database
 from core.llm import OllamaClient
 from core.rag_pipeline import seed_sample_documents
@@ -89,9 +89,20 @@ def render_sidebar_chrome(model_status) -> None:
     )
 
 
+def _get_effective_ollama_status():
+    custom_url = str(st.session_state.get("custom_ollama_url", "")).strip()
+    if not custom_url:
+        try:
+            custom_url = str(st.secrets.get("UNIPULSE_OLLAMA_URL", "")).strip()
+        except Exception:
+            custom_url = ""
+    cfg = RAGConfig(ollama_base_url=custom_url) if custom_url else RAGConfig()
+    return OllamaClient(cfg).check_status(timeout=1.5)
+
+
 def render_overview() -> None:
     db = get_db()
-    model_status = OllamaClient().check_status(timeout=1.5)
+    model_status = _get_effective_ollama_status()
     students_df, _, source_name = get_active_students_df()
     indexed_docs = db.list_documents(status="indexed")
 
@@ -258,7 +269,7 @@ def render_overview() -> None:
 def main() -> None:
     _load_css()
     get_db()
-    model_status = OllamaClient().check_status(timeout=1.5)
+    model_status = _get_effective_ollama_status()
     render_sidebar_chrome(model_status)
 
     pages = {
