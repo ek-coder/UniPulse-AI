@@ -6,7 +6,7 @@ import plotly.express as px
 import streamlit as st
 
 from analytics.risk_model import classify_support_tiers
-from analytics.student_data import get_active_students_df
+from analytics.student_data import compute_department_breakdown, get_active_students_df
 from core.config import ASSETS_DIR, DEFAULT_BASELINE_ATTENDANCE, resolve_runtime_config
 from core.database import Database
 from core.llm import OllamaClient
@@ -43,6 +43,12 @@ def get_db() -> Database:
     return st.session_state["unipulse_db"]
 
 
+def _get_effective_ollama_status():
+    custom_url = str(st.session_state.get("custom_ollama_url", "")).strip()
+    cfg = resolve_runtime_config(custom_ollama_url=custom_url)
+    return OllamaClient(cfg).check_status(timeout=1.5)
+
+
 def render_sidebar_chrome(model_status) -> None:
     logo_path = ASSETS_DIR / "logo.svg"
     if logo_path.exists():
@@ -62,7 +68,7 @@ def render_sidebar_chrome(model_status) -> None:
     elif model_status.provider == "cloud" and model_status.cloud_ready:
         dot_color = "#16A34A"
         status_text = "Cloud AI online"
-        sub_text = f"Free API · {model_status.model_name}"
+        sub_text = f"Live AI · {model_status.model_name}"
     elif model_status.ollama_online:
         dot_color = "#F59E0B"
         status_text = "Model not pulled"
@@ -70,7 +76,7 @@ def render_sidebar_chrome(model_status) -> None:
     else:
         dot_color = "#4F46E5"
         status_text = "Passage mode active"
-        sub_text = "Local Ollama offline · verified citations"
+        sub_text = "Verified citations ready"
 
     st.sidebar.markdown(
         f"""
@@ -91,12 +97,6 @@ def render_sidebar_chrome(model_status) -> None:
         """,
         unsafe_allow_html=True,
     )
-
-
-def _get_effective_ollama_status():
-    custom_url = str(st.session_state.get("custom_ollama_url", "")).strip()
-    cfg = resolve_runtime_config(custom_ollama_url=custom_url)
-    return OllamaClient(cfg).check_status(timeout=1.5)
 
 
 def render_overview() -> None:
@@ -123,7 +123,7 @@ def render_overview() -> None:
     else:
         pill_html = (
             '<span class="up-pill up-pill-indigo">'
-            '<span class="up-dot up-dot-success"></span>Verified passage mode</span>'
+            '<span class="up-dot up-dot-indigo"></span>Verified passage mode</span>'
         )
 
     st.markdown(
@@ -131,7 +131,7 @@ def render_overview() -> None:
         <div class="up-page-header">
             <div>
                 <h1 class="up-page-title">University overview</h1>
-                <div class="up-page-subtitle">Academic intelligence at a glance</div>
+                <div class="up-page-subtitle">Academic regulations, student support, and policy impact at a glance</div>
             </div>
             <div>{pill_html}</div>
         </div>
@@ -160,9 +160,12 @@ def render_overview() -> None:
         st.markdown(
             f"""
             <div class="up-kpi-card">
-                <div class="up-kpi-label">Students</div>
+                <div class="up-kpi-top">
+                    <span class="up-kpi-label">Students</span>
+                    <span class="up-kpi-icon slate">🎓</span>
+                </div>
                 <div class="up-kpi-value">{total_students:,}</div>
-                <div class="up-kpi-sub">Source: {source_name}</div>
+                <div class="up-kpi-sub">Dataset: {source_name}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -171,7 +174,10 @@ def render_overview() -> None:
         st.markdown(
             f"""
             <div class="up-kpi-card">
-                <div class="up-kpi-label">Documents</div>
+                <div class="up-kpi-top">
+                    <span class="up-kpi-label">Documents</span>
+                    <span class="up-kpi-icon indigo">📄</span>
+                </div>
                 <div class="up-kpi-value indigo">{doc_count}</div>
                 <div class="up-kpi-sub">Indexed in knowledge base</div>
             </div>
@@ -182,9 +188,12 @@ def render_overview() -> None:
         st.markdown(
             f"""
             <div class="up-kpi-card">
-                <div class="up-kpi-label">Avg. attendance</div>
+                <div class="up-kpi-top">
+                    <span class="up-kpi-label">Avg. attendance</span>
+                    <span class="up-kpi-icon success">📊</span>
+                </div>
                 <div class="up-kpi-value">{avg_attendance:.1f}%</div>
-                <div class="up-kpi-sub">{below_baseline} below {int(DEFAULT_BASELINE_ATTENDANCE)}% baseline</div>
+                <div class="up-kpi-sub">{below_baseline:,} below {int(DEFAULT_BASELINE_ATTENDANCE)}% baseline</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -193,7 +202,10 @@ def render_overview() -> None:
         st.markdown(
             f"""
             <div class="up-kpi-card">
-                <div class="up-kpi-label">Support review</div>
+                <div class="up-kpi-top">
+                    <span class="up-kpi-label">Support review</span>
+                    <span class="up-kpi-icon warning">⚠️</span>
+                </div>
                 <div class="up-kpi-value warning">{support_review_count:,}</div>
                 <div class="up-kpi-sub">{support_res.tier_counts.get('High', 0)} high · {support_res.tier_counts.get('Medium', 0)} medium</div>
             </div>
@@ -201,7 +213,7 @@ def render_overview() -> None:
             unsafe_allow_html=True,
         )
 
-    st.markdown("<div style='height:1rem;'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:0.9rem;'></div>", unsafe_allow_html=True)
     left_col, right_col = st.columns([1.25, 1.0], gap="large")
 
     with left_col:
@@ -231,8 +243,8 @@ def render_overview() -> None:
                 )
                 fig.update_layout(
                     showlegend=False,
-                    margin=dict(l=10, r=10, t=10, b=10),
-                    height=290,
+                    margin=dict(l=10, r=10, t=15, b=10),
+                    height=265,
                     plot_bgcolor="rgba(0,0,0,0)",
                     paper_bgcolor="rgba(0,0,0,0)",
                     xaxis_title="",
@@ -245,29 +257,46 @@ def render_overview() -> None:
     with right_col:
         with st.container(border=True):
             st.subheader("Ask UniPulse")
-            st.write("Ask about academic regulations or uploaded documents.")
+            st.caption("Ask any question across your indexed regulations and circulars.")
 
             quick_question = st.text_input(
                 "Question",
-                placeholder="What are the exam eligibility rules?",
+                placeholder="e.g. What are the exam eligibility rules?",
                 label_visibility="collapsed",
                 key="overview_quick_question",
             )
-            if st.button("Open in AI Assistant", type="primary", width="stretch"):
-                if quick_question.strip():
-                    st.session_state["prefill_question"] = quick_question.strip()
-                st.switch_page("pages/1_AI_Assistant.py")
+            c_btn1, c_btn2 = st.columns(2, gap="small")
+            with c_btn1:
+                if st.button("Ask AI Assistant →", type="primary", width="stretch"):
+                    if quick_question.strip():
+                        st.session_state["prefill_question"] = quick_question.strip()
+                    st.switch_page("pages/1_AI_Assistant.py")
+            with c_btn2:
+                if st.button("Simulate Policy →", width="stretch"):
+                    st.switch_page("pages/4_Policy_Simulator.py")
 
-            st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
-            st.caption("Sample policy prompts")
+            st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+            st.caption("Try a one-click question")
             for sample_q in (
                 "What is the minimum attendance required for exam eligibility?",
                 "When can medical attendance condonation be granted?",
                 "What is the fee and deadline for exam re-evaluation?",
             ):
-                if st.button(sample_q, key=f"sample_q_{hash(sample_q)}", width="stretch"):
+                if st.button(f"💬  {sample_q}", key=f"sample_q_{hash(sample_q)}", width="stretch"):
                     st.session_state["prefill_question"] = sample_q
                     st.switch_page("pages/1_AI_Assistant.py")
+
+    if not students_df.empty:
+        st.markdown("<div style='height:0.4rem;'></div>", unsafe_allow_html=True)
+        with st.container(border=True):
+            h1, h2 = st.columns([3, 1], vertical_alignment="center")
+            with h1:
+                st.subheader("Department attendance snapshot")
+            with h2:
+                if st.button("Open full Analytics →", width="stretch"):
+                    st.switch_page("pages/3_Academic_Intelligence.py")
+            dept_df = compute_department_breakdown(students_df, baseline_threshold=DEFAULT_BASELINE_ATTENDANCE)
+            st.dataframe(dept_df, width="stretch", hide_index=True)
 
 
 def main() -> None:

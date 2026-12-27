@@ -1,4 +1,4 @@
-"""Page 1: AI Assistant — Grounded document Q&A with verified page citations and chat history."""
+"""Page 1: AI Assistant — Clean, focused chat workspace with verified page citations."""
 
 from typing import Dict, List
 import streamlit as st
@@ -43,14 +43,13 @@ def _render_citations(db: Database, citations: List[Dict], msg_key: str) -> None
         st.markdown(
             f"""
             <div class="up-citation-card">
-                <div class="up-citation-title">[{cit.get('index', idx + 1)}] {doc_name}</div>
-                <div class="up-citation-meta">Page {page_num} · BM25 relevance {score}</div>
+                <div class="up-citation-title">📄 [{cit.get('index', idx + 1)}] {doc_name} · Page {page_num}</div>
+                <div class="up-citation-meta">BM25 relevance score: {score}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        with st.expander(f"Page {page_num} · View source passage", expanded=False):
-            st.markdown("**Supporting passage**")
+        with st.expander(f"View source passage (Page {page_num})", expanded=False):
             st.write(passage)
             if doc_id is not None:
                 if st.checkbox(
@@ -78,7 +77,7 @@ def main() -> None:
     if model_status.ollama_online and model_status.model_available:
         badge = (
             '<span class="up-pill up-pill-success"><span class="up-dot up-dot-success"></span>'
-            f'Local model · {model_status.model_name}</span>'
+            f'Local AI · {model_status.model_name}</span>'
         )
     elif model_status.provider == "cloud" and model_status.cloud_ready:
         badge = (
@@ -87,8 +86,8 @@ def main() -> None:
         )
     else:
         badge = (
-            '<span class="up-pill up-pill-indigo"><span class="up-dot up-dot-success"></span>'
-            'Verified passage mode · Cloud</span>'
+            '<span class="up-pill up-pill-indigo"><span class="up-dot up-dot-indigo"></span>'
+            'Verified passage mode</span>'
         )
 
     st.markdown(
@@ -96,7 +95,7 @@ def main() -> None:
         <div class="up-page-header">
             <div>
                 <h1 class="up-page-title">AI Assistant</h1>
-                <div class="up-page-subtitle">Ask policy and handbook questions grounded in your documents</div>
+                <div class="up-page-subtitle">Ask policy questions backed by exact page citations and honest refusals</div>
             </div>
             <div>{badge}</div>
         </div>
@@ -109,48 +108,38 @@ def main() -> None:
             """
             <div class="up-empty-state">
                 <h3 style="margin-top:0;color:#0F172A;">No indexed documents yet</h3>
-                <p>Upload at least one searchable PDF in the Knowledge Base to ask questions with page citations.</p>
+                <p>Upload at least one searchable PDF in the Knowledge Base to start asking questions.</p>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        if st.button("Go to Knowledge Base", type="primary"):
+        if st.button("Go to Knowledge Base →", type="primary"):
             st.switch_page("pages/2_Knowledge_Base.py")
         return
 
-    if not (model_status.ollama_online and model_status.model_available) and not model_status.cloud_ready:
-        st.info(
-            "**Verified passage mode active:** Local Ollama (`qwen2.5:3b`) is not reachable at "
-            f"`{rag_cfg.ollama_base_url}`, so answers are extracted directly from verified policy passages "
-            "with exact page citations (and unanswerable questions are still refused)."
-        )
-    with st.expander("Ollama runtime endpoint (optional)", expanded=False):
-        url_val = st.text_input(
-            "Ollama URL",
-            value=custom_ollama_url or rag_cfg.ollama_base_url,
-            help="Point a deployed Streamlit Cloud app to your laptop's Ollama via a secure tunnel (e.g. Cloudflare Tunnel) or UNIPULSE_OLLAMA_URL.",
-        )
-        if url_val.strip() != (custom_ollama_url or rag_cfg.ollama_base_url):
-            st.session_state["custom_ollama_url"] = url_val.strip()
-            st.rerun()
-
-    # Focused workspace controls: document scope + local chat history
-    ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([2.2, 1.5, 0.8], gap="medium")
-    doc_options = {f"{d.filename} ({d.page_count} pp.)": d.id for d in indexed_docs}
-    with ctrl_col1:
-        selected_labels = st.multiselect(
-            "Documents to search",
-            options=list(doc_options.keys()),
-            default=list(doc_options.keys()),
-            help="Restrict answers to specific indexed PDFs.",
-        )
-    selected_doc_ids = [doc_options[lbl] for lbl in selected_labels]
-
-    conversations = db.list_conversations()
+    # Compact single-row toolbar instead of multi-layer forms
     active_conv_id = _ensure_active_conversation(db)
     conversations = db.list_conversations()
+    doc_options = {f"{d.filename} ({d.page_count} pp.)": d.id for d in indexed_docs}
 
-    with ctrl_col2:
+    if "selected_doc_labels" not in st.session_state:
+        st.session_state["selected_doc_labels"] = list(doc_options.keys())
+    valid_defaults = [lbl for lbl in st.session_state["selected_doc_labels"] if lbl in doc_options]
+    if not valid_defaults:
+        valid_defaults = list(doc_options.keys())
+
+    bar1, bar2, bar3, bar4 = st.columns([1.4, 1.7, 0.85, 0.65], gap="small")
+    with bar1:
+        with st.popover(f"📄 Sources ({len(valid_defaults)}/{len(doc_options)})", width="stretch"):
+            picked_labels = st.multiselect(
+                "Documents to search",
+                options=list(doc_options.keys()),
+                default=valid_defaults,
+            )
+            st.session_state["selected_doc_labels"] = picked_labels
+    selected_doc_ids = [doc_options[lbl] for lbl in st.session_state["selected_doc_labels"] if lbl in doc_options]
+
+    with bar2:
         conv_map = {f"{c.title} (#{c.id})": c.id for c in conversations}
         conv_labels = list(conv_map.keys())
         current_idx = next(
@@ -158,29 +147,55 @@ def main() -> None:
             0,
         )
         picked_conv_label = st.selectbox(
-            "Local chat history",
+            "Conversation",
             options=conv_labels,
             index=current_idx,
+            label_visibility="collapsed",
         )
         if conv_map[picked_conv_label] != active_conv_id:
             st.session_state["active_conversation_id"] = conv_map[picked_conv_label]
             st.rerun()
 
-    with ctrl_col3:
-        st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
-        if st.button("+ New chat", width="stretch"):
+    with bar3:
+        if st.button("＋ New chat", width="stretch"):
             new_id = db.create_conversation("New conversation")
             st.session_state["active_conversation_id"] = new_id
             st.rerun()
 
-    st.divider()
+    with bar4:
+        with st.popover("⚙", width="stretch"):
+            st.caption("Optional Ollama runtime override")
+            url_val = st.text_input(
+                "Ollama URL",
+                value=custom_ollama_url or rag_cfg.ollama_base_url,
+                help="Connect a deployed site to local Ollama via tunnel.",
+            )
+            if url_val.strip() != (custom_ollama_url or rag_cfg.ollama_base_url):
+                st.session_state["custom_ollama_url"] = url_val.strip()
+                st.rerun()
 
     messages = db.get_messages(active_conv_id)
+
+    # Starter prompt chips on an empty conversation
+    clicked_starter = None
     if not messages:
-        st.info(
-            "Ask a natural-language question about the selected university documents. "
-            "Answers include exact page citations and source passages—and refuse honestly when evidence is missing."
-        )
+        with st.container(border=True):
+            st.markdown("#### Ask anything about your university policies")
+            st.caption(
+                "Every answer cites its source PDF and page number. Questions without supporting evidence are refused honestly."
+            )
+            s1, s2 = st.columns(2, gap="small")
+            starters = [
+                "What is the minimum attendance required for exam eligibility?",
+                "When can medical attendance condonation be granted?",
+                "What is the fee and deadline for exam re-evaluation?",
+                "How many books can an undergraduate student borrow from the library?",
+            ]
+            for idx, q_text in enumerate(starters):
+                col = s1 if idx % 2 == 0 else s2
+                with col:
+                    if st.button(f"💬  {q_text}", key=f"starter_{idx}", width="stretch"):
+                        clicked_starter = q_text
 
     for msg in messages:
         with st.chat_message(msg.role):
@@ -192,11 +207,11 @@ def main() -> None:
 
     prefill = st.session_state.pop("prefill_question", None)
     user_prompt = st.chat_input("Ask a question about your documents…")
-    question = prefill or user_prompt
+    question = clicked_starter or prefill or user_prompt
 
     if question:
         if not selected_doc_ids:
-            st.warning("Select at least one indexed document above before asking a question.")
+            st.warning("Select at least one document under **📄 Sources** before asking a question.")
             return
 
         with st.chat_message("user"):

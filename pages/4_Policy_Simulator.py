@@ -1,4 +1,4 @@
-"""Page 4: Policy Simulator — Compare a proposed attendance threshold against the 75% baseline."""
+"""Page 4: Policy Simulator — Interactive attendance threshold impact modeling."""
 
 import plotly.graph_objects as go
 import streamlit as st
@@ -14,7 +14,7 @@ def main() -> None:
         <div class="up-page-header">
             <div>
                 <h1 class="up-page-title">Attendance policy simulator</h1>
-                <div class="up-page-subtitle">Compare a proposed threshold against the current 75% baseline.</div>
+                <div class="up-page-subtitle">Test how a proposed attendance threshold affects current student records</div>
             </div>
         </div>
         """,
@@ -27,26 +27,45 @@ def main() -> None:
             """
             <div class="up-empty-state">
                 <h3 style="margin-top:0;color:#0F172A;">No student records available</h3>
-                <p>Import a compatible student CSV in Academic Intelligence before running policy simulations.</p>
+                <p>Import a compatible student CSV in Analytics before running policy simulations.</p>
             </div>
             """,
             unsafe_allow_html=True,
         )
         return
 
+    if "sim_proposed_pct" not in st.session_state:
+        st.session_state["sim_proposed_pct"] = 85
+
     with st.container(border=True):
+        st.caption("Quick policy presets")
+        p1, p2, p3, p4 = st.columns(4, gap="small")
+        presets = [
+            ("70% Lenient", 70),
+            ("75% Baseline", 75),
+            ("80% Moderate", 80),
+            ("85% Strict", 85),
+        ]
+        for col, (lbl, val) in zip((p1, p2, p3, p4), presets):
+            with col:
+                btn_type = "primary" if st.session_state["sim_proposed_pct"] == val else "secondary"
+                if st.button(lbl, key=f"preset_{val}", type=btn_type, width="stretch"):
+                    st.session_state["sim_proposed_pct"] = val
+                    st.rerun()
+
+        st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
         col_slider, col_base = st.columns([3.0, 1.0], gap="large")
         with col_slider:
             proposed = st.slider(
                 "Proposed minimum attendance (%)",
                 min_value=50,
                 max_value=95,
-                value=85,
                 step=1,
+                key="sim_proposed_pct",
             )
         with col_base:
             baseline = st.number_input(
-                "Baseline threshold (%)",
+                "Baseline policy (%)",
                 min_value=50,
                 max_value=90,
                 value=int(DEFAULT_BASELINE_ATTENDANCE),
@@ -59,12 +78,12 @@ def main() -> None:
             baseline_threshold=float(baseline),
         )
 
-        m1, m2 = st.columns(2, gap="medium")
+        m1, m2, m3 = st.columns(3, gap="medium")
         with m1:
             st.markdown(
                 f"""
                 <div class="up-kpi-card">
-                    <div class="up-kpi-label">At or above threshold ({proposed}%)</div>
+                    <div class="up-kpi-top"><span class="up-kpi-label">At or above ({proposed}%)</span><span class="up-kpi-icon success">✓</span></div>
                     <div class="up-kpi-value success">{sim.at_or_above:,}</div>
                     <div class="up-kpi-sub">{(sim.at_or_above / sim.total_students) * 100:.1f}% of {sim.total_students:,} students</div>
                 </div>
@@ -75,9 +94,22 @@ def main() -> None:
             st.markdown(
                 f"""
                 <div class="up-kpi-card">
-                    <div class="up-kpi-label">Below threshold ({proposed}%)</div>
+                    <div class="up-kpi-top"><span class="up-kpi-label">Below ({proposed}%)</span><span class="up-kpi-icon warning">!</span></div>
                     <div class="up-kpi-value danger">{sim.below_threshold:,}</div>
                     <div class="up-kpi-sub">{(sim.below_threshold / sim.total_students) * 100:.1f}% of {sim.total_students:,} students</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        delta_sign = "+" if sim.delta_affected > 0 else ""
+        delta_cls = "warning" if sim.delta_affected > 0 else "success"
+        with m3:
+            st.markdown(
+                f"""
+                <div class="up-kpi-card">
+                    <div class="up-kpi-top"><span class="up-kpi-label">Net change vs {int(baseline)}%</span><span class="up-kpi-icon indigo">Δ</span></div>
+                    <div class="up-kpi-value {delta_cls}">{delta_sign}{sim.delta_affected:,}</div>
+                    <div class="up-kpi-sub">Baseline below {int(baseline)}%: {sim.baseline_below:,}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -85,7 +117,6 @@ def main() -> None:
 
         fail_pct = (sim.below_threshold / sim.total_students) * 100.0 if sim.total_students else 0.0
         pass_pct = 100.0 - fail_pct
-        delta_sign = "+" if sim.delta_affected > 0 else ""
 
         st.markdown(
             f"""
@@ -93,14 +124,10 @@ def main() -> None:
                 <div class="up-split-fail" style="width:{fail_pct:.2f}%;"></div>
                 <div class="up-split-pass" style="width:{pass_pct:.2f}%;"></div>
             </div>
-            <div style="display:flex;justify-content:space-between;font-size:0.88rem;color:#475569;margin-bottom:0.5rem;">
-                <span>Baseline below {int(baseline)}%: <strong>{sim.baseline_below:,}</strong></span>
-                <span>Change: <strong>{delta_sign}{sim.delta_affected:,}</strong></span>
-            </div>
             """,
             unsafe_allow_html=True,
         )
-        st.caption(f"{SIMULATOR_DISCLAIMER} (Dataset: {source_name})")
+        st.caption(f"{SIMULATOR_DISCLAIMER} (Active dataset: {source_name})")
 
     left_col, right_col = st.columns([1.1, 1.0], gap="large")
     with left_col:
